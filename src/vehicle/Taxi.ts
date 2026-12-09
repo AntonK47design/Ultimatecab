@@ -12,7 +12,7 @@ import {
 } from '../world/physics';
 import { Gearbox } from './Gearbox';
 import { Spring } from './Spring';
-import { buildBlobShadow, buildTaxiMesh, type TaxiMesh } from './taxiMesh';
+import { BODY_PIVOT_Y, buildBlobShadow, buildTaxiMesh, type TaxiMesh } from './taxiMesh';
 
 const DEG = Math.PI / 180;
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -105,8 +105,8 @@ export class Taxi {
 
     const chassisParts: [number, number, number, number, number, number][] = [
       // hx, hy, hz, x, y, z
-      [0.92, 0.32, 2.25, 0, -0.12, 0],
-      [0.78, 0.26, 1.15, 0, 0.46, 0.2],
+      [1.12, 0.32, 2.25, 0, -0.12, 0], // includes the wide-set wheels
+      [0.55, 0.24, 0.75, 0, 0.44, 0.3],
     ];
     for (const [hx, hy, hz, x, y, z] of chassisParts) {
       const cd = RAPIER.ColliderDesc.cuboid(hx, hy, hz)
@@ -144,9 +144,9 @@ export class Taxi {
       longSpeed: 0,
     }));
 
-    this.mesh = buildTaxiMesh(locals, cfg.wheelRadius);
+    this.mesh = buildTaxiMesh(locals, cfg.wheelRadius, [cfg.wheelVisualXFront, cfg.wheelVisualXRear]);
     scene.add(this.mesh.root);
-    this.shadow = buildBlobShadow(2.6, 5.2);
+    this.shadow = buildBlobShadow(3.0, 5.4);
     scene.add(this.shadow);
     this.snapshot();
     this.snapshot();
@@ -517,7 +517,7 @@ export class Taxi {
     m.root.position.copy(this.renderPos);
     m.root.quaternion.copy(this.renderQuat);
     m.bodyPivot.rotation.set(this.pitch.x, 0, this.roll.x);
-    m.bodyPivot.position.y = -0.35 + this.heave.x;
+    m.bodyPivot.position.y = BODY_PIVOT_Y + this.heave.x;
 
     this.wheels.forEach((w, i) => {
       const len = cfg.suspensionRestLength - w.compression;
