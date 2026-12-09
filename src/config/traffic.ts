@@ -1,6 +1,6 @@
 /** Moving city traffic. */
 export const trafficConfig = {
-  count: { low: 20, medium: 30, high: 40 } as Record<string, number>,
+  count: { low: 16, medium: 24, high: 32 } as Record<string, number>,
   laneOffset: 2.7, // m right of the road centre line
   cruiseSpeed: 9.5, // m/s (~34 km/h)
   speedVariation: 1.5, // ± m/s per car
