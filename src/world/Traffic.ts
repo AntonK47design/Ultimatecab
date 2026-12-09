@@ -132,7 +132,7 @@ export class Traffic {
         fwd: v2(),
       };
       this.cars.push(car);
-      this.respawn(car, taxiPos, 30);
+      this.respawn(car, taxiPos, 25, cfg.recycleDist);
     }
     this.sedans.count = ns;
     this.vans.count = nv;
@@ -213,7 +213,19 @@ export class Traffic {
   }
 
   /** Put a car on a random road piece away from the taxi and from other cars. */
-  private respawn(car: TrafficCar, taxiPos: THREE.Vector3, minDist: number) {
+  /** Could the player see a car at (x, z)? Down the street ahead of the taxi counts as visible. */
+  private visible(x: number, z: number, taxiPos: THREE.Vector3, fwd: THREE.Vector3) {
+    const dx = x - taxiPos.x;
+    const dz = z - taxiPos.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 25) return true;
+    if (d > cfg.hazeDist) return false; // far down the street, in the haze: popping in is not noticeable
+    const along = (dx * fwd.x + dz * fwd.z) / d;
+    const lateral = Math.abs(dx * fwd.z - dz * fwd.x);
+    return along > 0.3 && lateral < 14;
+  }
+
+  private respawn(car: TrafficCar, taxiPos: THREE.Vector3, minDist: number, maxDist = Infinity, fwd?: THREE.Vector3) {
     for (let attempt = 0; attempt < 80; attempt++) {
       const dir = Math.floor(Math.random() * 4);
       const i = Math.floor(Math.random() * (N + 1));
@@ -226,7 +238,9 @@ export class Traffic {
       this.straightPiece(car);
       car.s = Math.random() * car.piece.len;
       this.evalPiece(car.piece, car.s / car.piece.len, car.pos);
-      if (Math.hypot(car.pos.x - taxiPos.x, car.pos.y - taxiPos.z) < minDist && attempt < 70) continue;
+      const dist = Math.hypot(car.pos.x - taxiPos.x, car.pos.y - taxiPos.z);
+      if ((dist < minDist || dist > maxDist) && attempt < 70) continue;
+      if (fwd && this.visible(car.pos.x, car.pos.y, taxiPos, fwd) && attempt < 70) continue;
       if (this.cars.some((o) => o !== car && o.pos.distanceTo(car.pos) < 14) && attempt < 70) continue;
       break;
     }
@@ -261,14 +275,19 @@ export class Traffic {
   /**
    * @param obstacles parked cars that might stand in the lane after being shoved
    */
-  step(dt: number, taxiPos: THREE.Vector3, taxiSpeed: number, obstacles: Car[]) {
+  step(dt: number, taxiPos: THREE.Vector3, taxiFwd: THREE.Vector3, obstacles: Car[]) {
     for (const car of this.cars) {
+      // keep the traffic around the player: recycle cars that drove far away (out of sight)
+      if (!car.knocked && Math.hypot(car.pos.x - taxiPos.x, car.pos.y - taxiPos.z) > cfg.recycleDist && !this.visible(car.pos.x, car.pos.y, taxiPos, taxiFwd)) {
+        this.respawn(car, taxiPos, cfg.respawnMinDist, cfg.respawnMaxDist, taxiFwd);
+        continue;
+      }
       if (car.knocked) {
         car.knockTime += dt;
         const t = car.body.translation();
         car.pos.set(t.x, t.z);
         const far = Math.hypot(t.x - taxiPos.x, t.z - taxiPos.z) > 45;
-        if ((car.knockTime > cfg.knockedTime && far) || t.y < -5) this.respawn(car, taxiPos, cfg.respawnMinDist);
+        if ((car.knockTime > cfg.knockedTime && far) || t.y < -5) this.respawn(car, taxiPos, cfg.respawnMinDist, cfg.respawnMaxDist, taxiFwd);
         continue;
       }
 
@@ -314,7 +333,6 @@ export class Traffic {
           check(t.x, t.z, false, true);
         }
       }
-      void taxiSpeed;
 
       car.blocked = blocked ? car.blocked + dt : 0;
       if (blocked && byTaxi) {

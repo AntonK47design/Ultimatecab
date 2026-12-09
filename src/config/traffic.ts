@@ -1,6 +1,6 @@
 /** Moving city traffic. */
 export const trafficConfig = {
-  count: { low: 8, medium: 12, high: 16 } as Record<string, number>,
+  count: { low: 20, medium: 30, high: 40 } as Record<string, number>,
   laneOffset: 2.7, // m right of the road centre line
   cruiseSpeed: 9.5, // m/s (~34 km/h)
   speedVariation: 1.5, // ± m/s per car
@@ -14,6 +14,9 @@ export const trafficConfig = {
   honkAfter: 1.2, // s blocked by the taxi before honking
   knockMinDeltaV: 1.5, // taxi velocity change that knocks a traffic car loose
   knockedTime: 6, // s before a knocked car is recycled (when out of sight)
-  respawnMinDist: 70, // m from the taxi
+  respawnMinDist: 50, // m from the taxi, out of sight
+  hazeDist: 85, // m: beyond this a car may appear even straight ahead
+  respawnMaxDist: 110,
+  recycleDist: 130, // cars further away than this are moved back near the taxi
   vanChance: 0.25,
 };

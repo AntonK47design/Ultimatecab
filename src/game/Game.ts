@@ -464,7 +464,7 @@ export class Game {
   private physicsStep(dt: number) {
     const input = this.state === 'playing' ? this.input.state : this.state === 'ended' ? BRAKE_INPUT : NO_INPUT;
     this.taxi.step(dt, input);
-    if (this.traffic && this.city) this.traffic.step(dt, this.taxi.position, this.taxi.speed, this.city.cars.cars);
+    if (this.traffic && this.city) this.traffic.step(dt, this.taxi.position, this.taxi.forward, this.city.cars.cars);
     this.world.step(this.events);
     this.simTime += dt;
     this.taxi.snapshot();

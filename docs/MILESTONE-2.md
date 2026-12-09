@@ -5,7 +5,7 @@ Live: https://antonk47design.github.io/Ultimatecab/ (test track: `?track=test`, 
 ## What is in
 - **City**: 6 × 6 blocks with a road grid, raised sidewalks, buildings with window facades (one draw call),
   a park, a plaza with ramps, hydrants, trash cans and pushable parked cars. Fictional street names.
-- **Traffic**: 8–16 cars and vans (by graphics quality) drive in the right lane, turn at intersections,
+- **Traffic**: 20–40 cars and vans (by graphics quality), kept around the taxi (far cars are recycled out of sight), drive in the right lane, turn at intersections,
   queue behind each other, stop for the taxi and honk. A hard hit knocks a car loose so it can be shoved;
   it is recycled out of sight later. Near misses count against traffic too. Settings: `src/config/traffic.ts`.
 - **Crash damage**: hits dent the taxi where it was struck (flat-shaded vertex dents), lights break,
