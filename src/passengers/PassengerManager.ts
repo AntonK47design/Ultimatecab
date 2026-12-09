@@ -63,6 +63,10 @@ export class PassengerManager {
   enabled = true;
   /** district money multiplier (fare, time bonus, wish tips) */
   moneyFactor = 1;
+  /** garage vehicle perks: fare factor, stop speed (m/s) and extra seconds per delivery */
+  fareFactor = 1;
+  stopSpeed = rules.stopSpeed;
+  extraTime = 0;
 
   constructor(
     private scene: THREE.Scene,
@@ -196,7 +200,7 @@ export class PassengerManager {
 
   update(dt: number, taxi: Taxi, cameraPos: THREE.Vector3, active: boolean) {
     const taxiPos = taxi.renderPos;
-    const stopped = taxi.speed < rules.stopSpeed && taxi.groundedCount > 0;
+    const stopped = taxi.speed < this.stopSpeed && taxi.groundedCount > 0;
 
     for (const w of this.waiting) w.p.update(dt, cameraPos, flatDist(w.spawn.pos, taxiPos));
     for (const p of this.leaving) p.update(dt, cameraPos, 999);
@@ -281,7 +285,7 @@ export class PassengerManager {
   }
 
   private deliver(r: Ride, taxi: Taxi) {
-    const m = this.moneyFactor;
+    const m = this.moneyFactor * this.fareFactor;
     let fare = Math.round((rules.fareBase + rules.farePerBlock * r.blocks) * m);
     const timeBonus = Math.round(Math.max(0, r.par - r.elapsed) * rules.timeBonusPerSecond * m);
     let wishTip = 0;
@@ -316,7 +320,7 @@ export class PassengerManager {
         }
         break;
     }
-    const extraTime = Math.min(rules.deliveryTimeMax, rules.deliveryTimeBase + rules.deliveryTimePerBlock * r.blocks);
+    const extraTime = Math.min(rules.deliveryTimeMax, rules.deliveryTimeBase + rules.deliveryTimePerBlock * r.blocks) + this.extraTime;
     const total = fare + timeBonus + stuntTips + wishTip;
     // passenger hops out on the sidewalk side and cheers
     const p = new Passenger(r.wish, r.blocks, r.look);

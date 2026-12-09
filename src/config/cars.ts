@@ -28,6 +28,17 @@ export interface CarModel {
   engine: { sample: 'eng_cab' | 'eng_london' | 'eng_vespa'; rise: number };
   /** camera distance factor */
   camScale: number;
+  /** gameplay advantages (shown on the garage card) */
+  perks: {
+    /** multiplies fares, time bonus and wish tips */
+    fare: number;
+    /** passengers get in and out below this speed (km/h) */
+    stopKmh: number;
+    /** extra seconds on the clock per delivery */
+    deliveryTime: number;
+    /** crashes count as this much softer: damage, combo break, cake, grandpa */
+    toughness: number;
+  };
 }
 
 export const cars: CarModel[] = [
@@ -48,6 +59,7 @@ export const cars: CarModel[] = [
     shadow: [2.7, 5.3],
     engine: { sample: 'eng_cab', rise: 1.6 },
     camScale: 1,
+    perks: { fare: 1, stopKmh: 10, deliveryTime: 0, toughness: 1 },
   },
   {
     // heavy and tall: sways more, but turns on a coin like the real thing
@@ -55,7 +67,7 @@ export const cars: CarModel[] = [
     price: 3000,
     color: 0x1e1e24,
     handling: {
-      mass: 1450,
+      mass: 1700,
       centerOfMassY: -0.08,
       maxSpeed: 30.5,
       launchAccel: 14,
@@ -79,6 +91,8 @@ export const cars: CarModel[] = [
     shadow: [2.6, 5.0],
     engine: { sample: 'eng_london', rise: 1.3 },
     camScale: 1.05,
+    // premium cab: passengers pay more, and it shrugs off knocks
+    perks: { fare: 1.25, stopKmh: 10, deliveryTime: 0, toughness: 1.7 },
   },
   {
     // light and nimble: leans into corners, quick off the line, bounces off cars
@@ -113,6 +127,8 @@ export const cars: CarModel[] = [
     shadow: [1.2, 2.5],
     engine: { sample: 'eng_vespa', rise: 1.7 },
     camScale: 0.85,
+    // courier: hop on and off while rolling, extra time per ride, smaller fares
+    perks: { fare: 0.85, stopKmh: 25, deliveryTime: 2, toughness: 1 },
   },
 ];
 

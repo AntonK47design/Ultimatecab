@@ -4,7 +4,7 @@ import { GameSfx } from '../audio/GameSfx';
 import type { ScoreEntry, Scores } from '../game/Scores';
 import type { Career } from '../game/Career';
 import { rules } from '../config/rules';
-import { careerConfig, MAX_LEVEL, UPGRADES, type UpgradeId } from '../config/career';
+import { careerConfig, MAX_LEVEL, paintColor, UPGRADES, type UpgradeId } from '../config/career';
 import { districts, type District, type DistrictId } from '../config/districts';
 import { cars, type CarId } from '../config/cars';
 import { saveSettings, settings, type Quality } from '../game/Settings';
@@ -69,6 +69,7 @@ function isTestBuild() {
   return h.endsWith('github.io') || h === 'localhost' || h === '127.0.0.1';
 }
 
+type GarageTab = 'cars' | 'tuning' | 'paint' | 'shop';
 type ScreenName = 'start' | 'pause' | 'results' | 'settings' | 'leaderboard' | 'garage' | 'districts' | 'daily' | 'travel' | 'none';
 
 const LOGO = `<div class="logo"><span class="logo-a">TAXI</span><span class="logo-b">MAYHEM</span></div>`;
@@ -109,6 +110,7 @@ export class Screens {
   private returning: boolean;
   private boardTab: 'local' | 'world' = 'local';
   private garageAdsLeft = careerConfig.garageAdsPerSession;
+  private garageTab: GarageTab = 'cars';
   /** whether the platform has a readable global board (unknown until first asked) */
   private hasWorld: boolean | null = null;
 
@@ -253,6 +255,10 @@ export class Screens {
         settings.vibration = !settings.vibration;
         saveSettings();
         this.show('settings');
+        break;
+      case 'garageTab':
+        this.garageTab = (btn.dataset.tab as GarageTab) ?? 'cars';
+        this.show('garage');
         break;
       case 'boardTab':
         this.boardTab = btn.dataset.tab === 'world' ? 'world' : 'local';
@@ -443,8 +449,11 @@ export class Screens {
           const lvl = c.level(u);
           const price = c.upgradePrice(u);
           const pips = Array.from({ length: MAX_LEVEL }, (_, i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('');
+          const fmt = (v: number) => (u === 'engine' ? `${v} km/h` : u === 'tires' ? `+${v} %` : `+${v} s`);
+          const now = fmt(c.upgradeValue(u, lvl));
+          const stat = `<span class="stat-l">${t(`${u}_stat` as StringKey)}</span> ${price === null ? `<b>${now}</b>` : `${now} → <b>${fmt(c.upgradeValue(u, lvl + 1))}</b>`}`;
           return `<div class="upg">
-              <div class="upg-txt"><b>${t(u)}</b><span>${t(`${u}_info` as StringKey)}</span><div class="pips">${pips}</div></div>
+              <div class="upg-txt"><b>${t(u)}</b><em class="upg-stat">${stat}</em><div class="pips">${pips}</div></div>
               ${price === null ? `<span class="chip">${t('maxed')}</span>` : `<button class="btn small buy" data-act="upgrade" data-u="${u}" ${c.bank >= price ? '' : 'disabled'}>${money(price)}</button>`}
             </div>`;
         }).join('');
@@ -454,54 +463,62 @@ export class Screens {
             const on = c.paint.id === p.id;
             const can = own || c.bank >= p.price;
             return `<button class="paint ${on ? 'on' : ''}" data-act="paint" data-p="${p.id}" ${own ? '' : 'data-buy="1"'} ${can ? '' : 'disabled'}>
-                <span class="swatch" style="background:#${p.color.toString(16).padStart(6, '0')}"></span>
+                <span class="swatch" style="background:#${paintColor(p, c.car).toString(16).padStart(6, '0')}"></span>
                 <span class="pname">${t(`paint_${p.id}` as StringKey)}</span>
                 <span class="pprice">${on ? t('equipped') : own ? t('owned') : money(p.price)}</span>
               </button>`;
           })
           .join('');
-        const carCards = cars
+        const ads = this.hooks.hasAds();
+        const carRows = cars
           .map((m) => {
             const own = c.ownsCar(m.id);
             const on = c.car.id === m.id;
             const can = own || c.bank >= m.price;
-            return `<button class="paint car ${on ? 'on' : ''}" data-act="car" data-c="${m.id}" ${own ? '' : 'data-buy="1"'} ${can ? '' : 'disabled'}>
+            let act: string;
+            if (on) act = `<span class="chip-on">${t('equipped')}</span>`;
+            else if (own) act = `<button class="btn small" data-act="car" data-c="${m.id}">${t('choose')}</button>`;
+            else {
+              act = `<button class="btn small buy" data-act="car" data-c="${m.id}" data-buy="1" ${can ? '' : 'disabled'}>${money(m.price)}</button>`;
+              if (!can && ads) act += `<button class="btn small ad" data-act="testDrive" data-c="${m.id}">▶ ${t('testDrive')}</button>`;
+            }
+            return `<div class="car-row ${on ? 'on' : ''} ${own ? '' : 'locked'}">
                 ${CAR_ICON[m.id]}
-                <span class="pname">${t(`car_${m.id}` as StringKey)}</span>
-                <span class="cinfo">${t(`carinfo_${m.id}` as StringKey)}</span>
-                <span class="pprice">${on ? t('equipped') : own ? t('owned') : money(m.price)}</span>
-              </button>`;
+                <div class="car-txt"><b>${t(`car_${m.id}` as StringKey)}</b><span>${t(`carinfo_${m.id}` as StringKey)}</span></div>
+                <div class="car-act">${act}</div>
+              </div>`;
           })
           .join('');
         const items = this.hooks.shopItems();
-        const shop = items.length
-          ? `<h2>${t('shop')}</h2><div class="shop">${items
-              .map((i) =>
-                i.coins
-                  ? `<button class="btn small buy" data-act="buy" data-p="${i.id}">${ICON_COIN}${money(i.coins)} · ${i.price}</button>`
-                  : `<button class="btn small buy" data-act="buy" data-p="${i.id}" ${i.owned ? 'disabled' : ''}>${t('removeAds')} · ${i.owned ? t('owned') : i.price}</button>`,
-              )
-              .join('')}</div>`
-          : '';
-        const ads = this.hooks.hasAds();
-        const trials = ads ? cars.filter((m) => !c.ownsCar(m.id) && c.bank < m.price) : [];
-        const adRow =
-          ads && (this.garageAdsLeft > 0 || trials.length)
-            ? `<div class="garage-ads">
-                ${this.garageAdsLeft > 0 ? `<button class="btn small ad" data-act="garageCash">▶ +${money(careerConfig.garageAdCash)}</button>` : ''}
-                ${trials.map((m) => `<button class="btn small ad" data-act="testDrive" data-c="${m.id}">▶ ${t('testDrive')}: ${t(`car_${m.id}` as StringKey)}</button>`).join('')}
-              </div>`
-            : '';
+        const shop = items
+          .map((i) =>
+            i.coins
+              ? `<button class="btn small buy" data-act="buy" data-p="${i.id}">${ICON_COIN}${money(i.coins)} · ${i.price}</button>`
+              : `<button class="btn small buy" data-act="buy" data-p="${i.id}" ${i.owned ? 'disabled' : ''}>${t('removeAds')} · ${i.owned ? t('owned') : i.price}</button>`,
+          )
+          .join('');
+        if (this.garageTab === 'shop' && !items.length) this.garageTab = 'cars';
+        const tabs: [GarageTab, string][] = [
+          ['cars', t('tabCars')],
+          ['tuning', t('tabTuning')],
+          ['paint', t('tabPaint')],
+        ];
+        if (items.length) tabs.push(['shop', t('shop')]);
+        const body =
+          this.garageTab === 'cars'
+            ? carRows
+            : this.garageTab === 'tuning'
+              ? `${ups}<p class="g-hint">${t('tuningFor')}</p>`
+              : this.garageTab === 'paint'
+                ? `<div class="paints">${paints}</div>`
+                : `<div class="shop">${shop}</div>`;
+        const cashAd = ads && this.garageAdsLeft > 0 ? `<button class="btn small ad" data-act="garageCash">▶ +${money(careerConfig.garageAdCash)}</button>` : '';
         this.root.innerHTML = `
           <div class="panel garage">
-            <h1>${t('garage')} <span class="bank-inline">${ICON_COIN}${money(c.bank)}</span></h1>
-            <div class="cars">${carCards}</div>
-            ${adRow}
-            <div class="upgs">${ups}</div>
-            <h2>${t('paintJobs')}</h2>
-            <div class="paints">${paints}</div>
-            ${shop}
-            <button class="btn" data-act="back">${t('back')}</button>
+            <div class="g-head"><button class="btn small g-back" data-act="back">‹ ${t('back')}</button><h1>${t('garage')}</h1><span class="g-bank">${ICON_COIN}${money(c.bank)}</span>${cashAd}</div>
+            <div class="g-tabs">${tabs.map(([k, label]) => `<button class="seg ${this.garageTab === k ? 'on' : ''}" data-act="garageTab" data-tab="${k}">${label}</button>`).join('')}</div>
+            <div class="g-body">${body}</div>
+            <button class="btn g-back-bottom" data-act="back">${t('back')}</button>
           </div>`;
         break;
       }

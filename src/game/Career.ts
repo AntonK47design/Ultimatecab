@@ -2,6 +2,10 @@ import { carById, cars, type CarId, type CarModel } from '../config/cars';
 import { careerConfig as cc, MAX_LEVEL, UPGRADES, type UpgradeId } from '../config/career';
 import { districts, districtById, type District, type DistrictId } from '../config/districts';
 import { Save } from './Save';
+import { vehicleConfig } from '../config/vehicle';
+
+/** top speed from vehicle.ts before any garage vehicle or upgrade touches it (m/s) */
+const BASE_TOP_SPEED = vehicleConfig.maxSpeed;
 
 export type ChallengeKind = 'deliveries' | 'money' | 'jump' | 'drift' | 'nearMiss' | 'districtMoney' | 'cakes' | 'sights' | 'naps';
 
@@ -156,6 +160,13 @@ export class Career {
   upgradePrice(u: UpgradeId) {
     const l = this.level(u);
     return l >= MAX_LEVEL ? null : cc.upgradePrices[l];
+  }
+
+  /** What an upgrade gives at a level, for the garage: top speed km/h, grip %, round seconds. */
+  upgradeValue(u: UpgradeId, lvl: number) {
+    if (u === 'engine') return Math.round((this.car.handling.maxSpeed ?? BASE_TOP_SPEED) * (1 + cc.engineSpeedPerLevel * lvl) * 3.6);
+    if (u === 'tires') return Math.round(cc.tiresGripPerLevel * lvl * 100);
+    return cc.meterSecondsPerLevel * lvl;
   }
 
   buyUpgrade(u: UpgradeId) {

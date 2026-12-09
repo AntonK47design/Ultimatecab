@@ -45,7 +45,7 @@ import { Scores, type ScoreEntry } from './Scores';
 import { qualityPixelRatio, settings, vibrate } from './Settings';
 import { Stunts, type StuntEvent } from './Stunts';
 import { Career } from './Career';
-import { careerConfig } from '../config/career';
+import { careerConfig, paintColor } from '../config/career';
 import { districtById, districts, type District, type DistrictId } from '../config/districts';
 
 /** Car values before garage upgrades. */
@@ -304,6 +304,7 @@ export class Game {
       onWake: (r) => this.onWake(r),
     });
     this.passengers.moneyFactor = d.moneyFactor;
+    this.applyPerks();
     this.passengers.reset(this.taxi.position);
     const traffic = (this.traffic = new Traffic(this.world, this.scene, Math.round((trafficConfig.count[settings.quality] ?? 12) * d.trafficFactor), this.taxi.position));
     traffic.onHonk = (at) => this.sfx.honk(at);
@@ -465,7 +466,17 @@ export class Game {
       this.keepBodies.add(this.taxi.body.handle);
     }
     this.taxi.applyMassProperties();
-    this.taxi.mesh.paint.color.setHex(c.paint.id === 'classic' ? model.color : c.paint.color);
+    this.taxi.mesh.paint.color.setHex(paintColor(c.paint, model));
+    this.applyPerks();
+  }
+
+  /** Garage vehicle perks → passenger rules (fare, stop speed, extra time). */
+  private applyPerks() {
+    const perks = this.career.car.perks;
+    if (!this.passengers) return;
+    this.passengers.fareFactor = perks.fare;
+    this.passengers.stopSpeed = perks.stopKmh / 3.6;
+    this.passengers.extraTime = perks.deliveryTime;
   }
 
   start() {
@@ -979,10 +990,12 @@ export class Game {
     this.audio.impact(info.material, intensity);
     this.cam.shake(Math.max(dv, intensity * 4));
     const local = this.contactNormal(chassisHandle, otherHandle);
-    if (!info.isProp && fresh) this.damage.impact(local, dv);
+    // sturdy vehicles (London cab) take knocks as softer: less damage, combo and cargo survive more
+    const hit = dv / this.career.car.perks.toughness;
+    if (!info.isProp && fresh) this.damage.impact(local, hit);
     this.taxi.impactKick(Math.max(dv, intensity * 3), local);
 
-    if (!info.isProp && this.state === 'playing' && fresh && dv >= rules.comboBreakDeltaV) this.hardCrash(dv);
+    if (!info.isProp && this.state === 'playing' && fresh && hit >= rules.comboBreakDeltaV) this.hardCrash(hit);
   }
 
   /** Direction from the taxi towards what it touches, in taxi body space. */

@@ -385,49 +385,6 @@ body:not(.playing) .speedo { display: none; }
 .dcard-blurb { font-weight: 700; font-size: calc(var(--u) * 0.14); opacity: 0.9; line-height: 1.25; flex: 1; }
 .dcard-fare { font-weight: 900; font-size: calc(var(--u) * 0.16); color: var(--taxi); }
 
-/* garage */
-.garage { max-width: min(94vw, calc(var(--u) * 9)); }
-/* garage: the car turns in 3D on the free side of the screen */
-.screens[data-screen='garage'] { background: linear-gradient(to left, rgba(43, 39, 51, 0.5), rgba(43, 39, 51, 0) 70%); }
-.screens[data-screen='garage'] > .garage { margin: auto 0 auto auto; width: min(56vw, calc(var(--u) * 7.6)); min-width: 0; gap: calc(var(--u) * 0.1); }
-.garage .paints { grid-template-columns: repeat(7, minmax(0, 1fr)); }
-.garage .swatch { width: calc(var(--u) * 0.32); height: calc(var(--u) * 0.32); }
-.garage .upg .btn.small { padding-top: calc(var(--u) * 0.06); padding-bottom: calc(var(--u) * 0.06); }
-@media (orientation: portrait) {
-  .screens[data-screen='garage'] { background: linear-gradient(to top, rgba(43, 39, 51, 0.5), rgba(43, 39, 51, 0) 70%); }
-  .screens[data-screen='garage'] > .garage { margin: auto 0 0; width: auto; padding-top: calc(var(--u) * 0.2); }
-  .garage .paints { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-}
-.cars { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(var(--u) * 0.08); width: 100%; }
-.paint.car { padding: calc(var(--u) * 0.08) 4px; }
-.car-ico { width: calc(var(--u) * 0.6); height: calc(var(--u) * 0.6); color: var(--ink); }
-.paint.car.on .car-ico { color: var(--accent); }
-.cinfo { font-weight: 700; font-size: max(11px, calc(var(--u) * 0.11)); opacity: 0.8; line-height: 1.15; }
-.bank-inline { font-size: 0.55em; vertical-align: middle; display: inline-flex; align-items: center; gap: 4px; background: var(--ink); color: #fff; border-radius: 99px; padding: 2px calc(var(--u) * 0.14); }
-.bank-inline .ico { color: var(--taxi); }
-.upgs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(var(--u) * 0.12); width: 100%; }
-@media (orientation: portrait) { .upgs { grid-template-columns: 1fr; } }
-.upg { display: flex; flex-direction: column; align-items: stretch; gap: 6px; background: #efe9df; border-radius: calc(var(--u) * 0.2); padding: calc(var(--u) * 0.12) calc(var(--u) * 0.16); text-align: left; }
-@media (orientation: portrait) { .upg { flex-direction: row; align-items: center; justify-content: space-between; } }
-.upg-txt b { display: block; font-weight: 900; font-size: max(15px, calc(var(--u) * 0.2)); }
-.upg-txt span { display: block; font-weight: 700; font-size: max(12px, calc(var(--u) * 0.13)); opacity: 0.8; }
-.pips { display: flex; gap: 4px; margin-top: 4px; }
-.pips i { width: calc(var(--u) * 0.26); height: calc(var(--u) * 0.1); border-radius: 99px; background: #d8d1c5; }
-.pips i.on { background: var(--accent); }
-.upg .buy { background: var(--taxi) !important; }
-.upg .buy[disabled] { opacity: 1; background: #e4ddd2 !important; color: #8a3b2e; box-shadow: none; }
-.upg .chip { align-self: center; background: var(--ink); color: #fff; border-radius: 99px; padding: 2px 10px; font-weight: 900; }
-.paints { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--u) * 0.85), 1fr)); gap: calc(var(--u) * 0.08); width: 100%; }
-@media (orientation: portrait) { .paints { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-.paint { font: inherit; cursor: pointer; border: none; background: #efe9df; border-radius: calc(var(--u) * 0.18); padding: calc(var(--u) * 0.08) 2px; display: flex; flex-direction: column; align-items: center; gap: 3px; }
-.paint.on { outline: max(3px, calc(var(--u) * 0.04)) solid var(--ink); }
-.paint[disabled] { cursor: default; background: #e4ddd2; color: var(--ink); }
-.paint[disabled] .swatch, .paint[disabled] .car-ico { opacity: 0.4; }
-.paint[disabled] .pprice { color: #8a3b2e; opacity: 1; }
-.swatch { width: calc(var(--u) * 0.42); height: calc(var(--u) * 0.42); border-radius: 50%; border: 3px solid rgba(0, 0, 0, 0.15); }
-.pname { font-weight: 900; font-size: max(12px, calc(var(--u) * 0.13)); }
-.pprice { font-weight: 800; font-size: max(12px, calc(var(--u) * 0.12)); opacity: 0.85; }
-
 /* daily bonus */
 .days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; width: min(88vw, calc(var(--u) * 7)); }
 .day { background: #efe9df; border-radius: calc(var(--u) * 0.14); padding: 4px 2px; display: flex; flex-direction: column; align-items: center; font-variant-numeric: tabular-nums; }
@@ -459,45 +416,112 @@ body:not(.playing) .speedo { display: none; }
   .results .btn, .results .btn.ad { min-height: 38px; padding-top: 4px; padding-bottom: 4px; }
 }
 
-/* garage on short landscape phones: one compact screen, no scrolling */
-@media (orientation: landscape) and (max-height: 520px) {
-  .screens[data-screen='garage'] > .garage { padding: calc(var(--u) * 0.16) calc(var(--u) * 0.24); gap: calc(var(--u) * 0.07); width: min(60vw, calc(var(--u) * 8.4)); }
-  .garage h1 { font-size: calc(var(--u) * 0.34); }
-  .garage h2 { display: none; }
-  .garage .cinfo, .garage .upg-txt span { display: none; }
-  .garage .car-ico { width: calc(var(--u) * 0.42); height: calc(var(--u) * 0.42); }
-  .garage .upg { flex-direction: row; align-items: center; justify-content: space-between; padding: calc(var(--u) * 0.06) calc(var(--u) * 0.12); }
-  .garage .upg-txt b { font-size: max(15px, calc(var(--u) * 0.16)); }
-  .garage .pips i { width: calc(var(--u) * 0.14); height: calc(var(--u) * 0.07); }
-  .garage .upg .btn.small { font-size: max(14px, calc(var(--u) * 0.15)); padding: calc(var(--u) * 0.05) calc(var(--u) * 0.1); min-width: 0; }
-  .garage .paint { padding: calc(var(--u) * 0.04) 1px; }
-  .garage .swatch { width: calc(var(--u) * 0.24); height: calc(var(--u) * 0.24); border-width: 2px; }
-  .garage .paint:not(.car) .pname { display: none; }
-  .garage > .btn { padding-top: calc(var(--u) * 0.06); padding-bottom: calc(var(--u) * 0.06); }
-}
-
-/* garage: rewarded videos and in-app shop */
-.garage-ads,
-.shop { display: flex; flex-wrap: wrap; gap: calc(var(--u) * 0.08); justify-content: center; width: 100%; }
-.garage .garage-ads .btn.small,
-.garage .shop .btn.small { min-height: 48px; font-size: max(14px, calc(var(--u) * 0.14)); padding-top: 0; padding-bottom: 0; }
-.shop .btn svg { width: 1em; height: 1em; vertical-align: -0.12em; margin-right: 0.2em; }
 .board-tabs { margin-bottom: calc(var(--u) * 0.06); }
 .board .scores td[colspan] { text-align: left; padding-left: 0.8em; }
 
-/* garage on phones held upright: --u is small there, so text gets real minimum sizes */
+/* ---------- garage: header with bank, tabs, one section at a time ---------- */
+.garage { gap: calc(var(--u) * 0.14); }
+/* the car turns in 3D on the free side of the screen */
+.screens[data-screen='garage'] { background: linear-gradient(to left, rgba(43, 39, 51, 0.5), rgba(43, 39, 51, 0) 70%); }
+.screens[data-screen='garage'] > .garage { margin: auto 0 auto auto; width: min(52vw, calc(var(--u) * 7.4)); min-width: 0; max-height: calc(100% - var(--edge) * 2); overflow-y: auto; }
+.g-head { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.g-head h1 { margin: 0; }
+.g-head .btn { white-space: nowrap; min-width: 0; }
+.g-back { display: none; }
+.g-bank { display: inline-flex; align-items: center; gap: 6px; background: var(--ink); color: #fff; border-radius: 99px; padding: 4px 14px; font-weight: 900; font-size: max(16px, calc(var(--u) * 0.24)); font-variant-numeric: tabular-nums; }
+.g-bank .ico { color: var(--taxi); }
+.g-head .btn.ad { min-height: 40px; padding: 4px 14px; font-size: max(14px, calc(var(--u) * 0.18)); }
+.g-tabs { display: flex; gap: 6px; width: 100%; background: #e5dfd6; border-radius: 99px; padding: 4px; }
+.g-tabs .seg { flex: 1; min-height: 42px; font-size: max(14px, calc(var(--u) * 0.18)); background: transparent; padding: 4px 6px; }
+.g-tabs .seg.on { background: var(--taxi); box-shadow: 0 2px 0 rgba(0, 0, 0, 0.15); }
+.g-body { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+
+/* vehicles: one row each */
+.car-row { display: flex; align-items: center; gap: 12px; background: #efe9df; border-radius: 16px; padding: 10px 12px; text-align: left; }
+.car-row.on { outline: 3px solid var(--ink); }
+.car-row .car-ico { width: max(44px, calc(var(--u) * 0.7)); height: max(44px, calc(var(--u) * 0.7)); flex: none; color: var(--ink); }
+.car-row.on .car-ico { color: var(--accent); }
+.car-row.locked .car-ico { opacity: 0.45; }
+.car-txt { flex: 1; min-width: 0; }
+.car-txt b { display: block; font-weight: 900; font-size: max(16px, calc(var(--u) * 0.22)); }
+.car-txt span { display: block; font-weight: 700; font-size: max(13px, calc(var(--u) * 0.15)); opacity: 0.8; line-height: 1.25; }
+.car-act { display: flex; flex-direction: column; gap: 6px; align-items: stretch; flex: none; }
+.car-act .btn.small { min-height: 42px; font-size: max(14px, calc(var(--u) * 0.17)); }
+.car-act .buy { background: var(--taxi) !important; }
+.car-act .buy[disabled] { opacity: 1; background: #e4ddd2 !important; color: #8a3b2e; box-shadow: none; }
+.chip-on { background: var(--ink); color: #fff; border-radius: 99px; padding: 6px 14px; font-weight: 900; font-size: max(14px, calc(var(--u) * 0.17)); text-align: center; }
+
+/* tuning */
+.upg { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: #efe9df; border-radius: 16px; padding: 10px 14px; text-align: left; }
+.upg-txt { min-width: 0; }
+.upg-txt > b { display: block; font-weight: 900; font-size: max(16px, calc(var(--u) * 0.22)); }
+.upg-txt > span { display: block; font-weight: 700; font-size: max(13px, calc(var(--u) * 0.15)); opacity: 0.8; }
+.upg-stat { display: block; font-style: normal; font-weight: 800; font-size: max(13px, calc(var(--u) * 0.16)); color: #2a7d74; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.upg-stat b { color: var(--ink); }
+.pips { display: flex; gap: 4px; margin-top: 6px; }
+.pips i { width: max(18px, calc(var(--u) * 0.3)); height: 7px; border-radius: 99px; background: #d8d1c5; }
+.pips i.on { background: var(--accent); }
+.upg .btn.small { flex: none; min-height: 44px; font-size: max(15px, calc(var(--u) * 0.19)); }
+.upg .buy { background: var(--taxi) !important; }
+.upg .buy[disabled] { opacity: 1; background: #e4ddd2 !important; color: #8a3b2e; box-shadow: none; }
+.upg .chip { flex: none; background: var(--ink); color: #fff; border-radius: 99px; padding: 6px 14px; font-weight: 900; font-size: max(14px, calc(var(--u) * 0.17)); }
+
+/* paint jobs */
+.paints { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; width: 100%; }
+.paint { font: inherit; cursor: pointer; border: none; background: #efe9df; color: var(--ink); border-radius: 16px; padding: 10px 2px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.paint.on { outline: 3px solid var(--ink); }
+.paint[disabled] { cursor: default; background: #e4ddd2; }
+.paint[disabled] .swatch { opacity: 0.4; }
+.swatch { width: max(34px, calc(var(--u) * 0.5)); height: max(34px, calc(var(--u) * 0.5)); border-radius: 50%; border: 3px solid rgba(0, 0, 0, 0.15); }
+.pname { font-weight: 900; font-size: max(13px, calc(var(--u) * 0.15)); }
+.pprice { font-weight: 800; font-size: max(13px, calc(var(--u) * 0.15)); opacity: 0.85; }
+.paint[disabled] .pprice { color: #8a3b2e; opacity: 1; }
+.g-hint { font-weight: 700; font-size: max(13px, calc(var(--u) * 0.14)); opacity: 0.7; margin: 0; }
+
+/* shop */
+.shop { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.shop .btn.small { min-height: 48px; font-size: max(15px, calc(var(--u) * 0.18)); }
+.shop .btn svg { width: 1em; height: 1em; vertical-align: -0.12em; margin-right: 0.2em; }
+.garage > .btn { min-height: 44px; }
+
 @media (orientation: portrait) {
-  .garage h2 { font-size: clamp(17px, 4.8vw, 24px); }
-  .garage .bank-inline { font-size: clamp(15px, 4.2vw, 22px); }
-  .garage .car-ico { width: clamp(34px, 10vw, 56px); height: clamp(34px, 10vw, 56px); }
-  .garage .swatch { width: clamp(26px, 7.5vw, 40px); height: clamp(26px, 7.5vw, 40px); }
-  .garage .pname { font-size: clamp(14px, 3.8vw, 18px); }
-  .garage .pprice { font-size: clamp(13px, 3.5vw, 17px); }
-  .garage .cinfo { font-size: clamp(12px, 3.2vw, 15px); }
-  .garage .upg-txt b { font-size: clamp(17px, 4.6vw, 22px); }
-  .garage .upg-txt span { font-size: clamp(13px, 3.6vw, 17px); }
-  .garage .pips i { width: clamp(16px, 4.4vw, 24px); height: clamp(6px, 1.6vw, 9px); }
-  .garage .upg .btn.small { font-size: clamp(15px, 4.2vw, 20px); min-height: 44px; }
-  .garage .garage-ads .btn.small, .garage .shop .btn.small { font-size: clamp(14px, 3.9vw, 18px); }
-  .garage > .btn { font-size: clamp(18px, 5vw, 26px); }
+  .screens[data-screen='garage'] { background: linear-gradient(to top, rgba(43, 39, 51, 0.55), rgba(43, 39, 51, 0) 70%); }
+  .screens[data-screen='garage'] > .garage { margin: auto 0 0; width: auto; max-height: 72%; padding: 16px 16px calc(16px + var(--safe-b)); }
+  .g-head h1 { font-size: clamp(26px, 7vw, 36px); }
+  .g-bank { font-size: clamp(17px, 4.6vw, 22px); }
+  .g-tabs .seg { font-size: clamp(15px, 4vw, 19px); }
+  .car-txt b, .upg-txt > b { font-size: clamp(17px, 4.6vw, 22px); }
+  .car-txt span, .upg-txt > span, .upg-stat { font-size: clamp(14px, 3.7vw, 17px); }
+  .swatch { width: clamp(36px, 10vw, 52px); height: clamp(36px, 10vw, 52px); }
+  .pname, .pprice { font-size: clamp(14px, 3.7vw, 17px); }
+}
+
+/* short landscape phones: tighter spacing, no long descriptions */
+@media (orientation: landscape) and (max-height: 520px) {
+  .screens[data-screen='garage'] > .garage { margin: calc(8px + var(--safe-t)) calc(8px + var(--safe-r)) 8px auto; max-height: calc(100% - 16px - var(--safe-t)); padding: 10px 14px; gap: 8px; width: min(58vw, calc(var(--u) * 8.4)); }
+  .g-back { display: inline-block; min-height: 38px; }
+  .g-back-bottom { display: none; }
+  .g-head { justify-content: flex-start; flex-wrap: nowrap; padding-right: 84px; }
+  .g-hint { display: none; }
+  .g-bank { font-size: 16px; padding: 3px 12px; }
+  .g-head .btn.ad { min-height: 34px; font-size: 14px; }
+  .g-tabs .seg { min-height: 34px; font-size: 15px; }
+  .car-txt b, .upg-txt > b { font-size: 16px; }
+  .car-txt span { font-size: 12px; }
+  .upg-stat { font-size: 13px; }
+  .pips { margin-top: 3px; }
+  .pips i { height: 5px; }
+  .g-head h1 { font-size: 22px; }
+  .g-head { gap: 8px; }
+  .g-head .btn { padding-left: 10px; padding-right: 10px; }
+  .g-body { gap: 6px; }
+  .car-row, .upg { padding: 6px 10px; }
+  .car-row .car-ico { width: 40px; height: 40px; }
+  .upg-txt > span { display: none; }
+  .car-act { flex-direction: row; }
+  .car-act .btn.small, .upg .btn.small { min-height: 38px; }
+  .paints { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .paint { padding: 6px 1px; }
+  .swatch { width: 30px; height: 30px; }
+  .pname { font-size: 12px; }
 }
