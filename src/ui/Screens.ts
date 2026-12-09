@@ -146,6 +146,22 @@ export class Screens {
     this.show('results');
   }
 
+  /** Top 5 for the chosen round length, shown on the right of the start screen (landscape). */
+  private boardCard() {
+    const top = this.scores.top(settings.roundMinutes).slice(0, 5);
+    const rows = Array.from({ length: 5 }, (_, i) => {
+      const e = top[i];
+      return `<li class="${e ? '' : 'empty'}"><span class="rank r${i + 1}">${i + 1}</span><b>${e ? money(e.money) : '—'}</b><span class="rides">${e ? `${e.deliveries} 🚕` : ''}</span></li>`;
+    }).join('');
+    return `
+      <div class="board-card" data-act="leaderboard">
+        <div class="board-head"><span>🏆 ${t('topDrivers')}</span><span class="chip">${settings.roundMinutes} ${t('min')}</span></div>
+        <ol>${rows}</ol>
+        ${top.length ? '' : `<div class="board-empty">${t('beFirst')}</div>`}
+        <div class="board-foot">${t('allScores')} ›</div>
+      </div>`;
+  }
+
   show(name: ScreenName) {
     this.current = name;
     this.root.classList.toggle('hidden', name === 'none');
@@ -164,12 +180,13 @@ export class Screens {
             ${minutes}
             <div class="row">
               <button class="btn small" data-act="garage">${t('garage')}</button>
-              <button class="btn small" data-act="leaderboard">${t('leaderboard')}</button>
+              <button class="btn small lb-btn" data-act="leaderboard">${t('leaderboard')}</button>
               <button class="btn small" data-act="settings">${t('settings')}</button>
             </div>
             <div class="hint">${t('goal')}<br>${t(touch ? 'controlsHintTouch' : 'controlsHint')}<br>${t(touch ? 'driftHintTouch' : 'driftHint')}</div>
             ${best > 0 ? `<div class="best">${t('best')} (${settings.roundMinutes} ${t('min')}): <b>${money(best)}</b></div>` : ''}
-          </div>`;
+          </div>
+          ${this.boardCard()}`;
         break;
       case 'pause':
         this.root.innerHTML = `
