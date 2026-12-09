@@ -9,10 +9,8 @@ import { CityDecor } from './CityDecor';
 import { decorConfig } from '../config/decor';
 import { GROUP_STATIC, tagCollider, type ImpactMaterial, type Surface } from './physics';
 import { Props } from './Props';
+import type { District } from '../config/districts';
 
-/** Fictional street names – avenues run north–south (constant x), streets east–west (constant z). */
-const AVENUES = ['Harbor Ave', 'Maple Ave', 'Liberty Ave', 'Grand Ave', 'Union Ave', 'Park Ave', 'Pine Ave', 'Lexton Ave', 'Bayside Ave', 'River Ave', 'Ferry Ave'];
-const STREETS = ['60th St', '56th St', '52nd St', '48th St', '44th St', '40th St', '36th St', '32nd St', '28th St', '24th St', 'Canal St'];
 
 const has = (list: [number, number][], i: number, j: number) => list.some(([a, b]) => a === i && b === j);
 
@@ -42,20 +40,27 @@ export class City {
   /** centres of park and plaza blocks (ambience: pigeons) */
   readonly parkSpots: THREE.Vector3[] = [];
   private lot = { cx: 0, cz: 0, ts: false };
-  private rand = rng(cfg.seed);
+  private rand: () => number;
+  /** landmark position (ambience centre outside Midtown) */
+  readonly landmarkPos: THREE.Vector3;
   private staticM = new Merger('none', cfg.chunkSize);
   private buildingM = new Merger('facade', cfg.chunkSize);
 
   constructor(
     private world: RAPIER.World,
     private scene: THREE.Scene,
+    readonly district: District,
   ) {
+    const d = district;
+    this.rand = rng(d.seed);
+    Object.assign(decorConfig, { shopSignChance: d.shopSignChance, fireEscapeChance: d.fireEscapeChance, scaffoldChance: d.scaffoldChance });
     this.props = new Props(world, scene);
     this.cars = new ParkedCars(world, scene);
     this.half = (cfg.blocks / 2) * P + cfg.roadWidth / 2;
-    this.decor = new CityDecor(rng(cfg.seed + 101), (w, h, d, x, y, z, rotY) => this.boxCollider(w, h, d, x, y, z, 'metal', undefined, rotY), this.staticM);
+    this.decor = new CityDecor(rng(d.seed + 101), (w, h, d, x, y, z, rotY) => this.boxCollider(w, h, d, x, y, z, 'metal', undefined, rotY), this.staticM);
     const [ti, tj] = decorConfig.timesSquare;
     this.timesSquare = new THREE.Vector3(this.roadCoord(ti), 0, this.roadCoord(tj));
+    this.landmarkPos = new THREE.Vector3(this.blockCenter(d.landmarkBlock[0]), 0, this.blockCenter(d.landmarkBlock[1]));
     this.build();
   }
 
@@ -128,6 +133,8 @@ export class City {
       this.buildingM.box(w * s, th, d * s, cx, y0 + h + th / 2, cz, color);
       this.staticM.box(w * s + 0.3, 0.4, d * s + 0.3, cx, y0 + h + th + 0.1, cz, roof);
     }
+    // wooden water tank on low roofs (NY rooftop classic)
+    if (h < 26 && w > 7 && d > 7 && this.rand() < this.district.waterTanks) this.waterTank(cx + (this.rand() - 0.5) * w * 0.4, y0 + h + 0.35, cz + (this.rand() - 0.5) * d * 0.4);
     // ground-floor awning in a muted accent on some shops
     if (h < 26 && this.rand() < 0.5) {
       const side = this.rand() < 0.5 ? -1 : 1;
@@ -146,11 +153,18 @@ export class City {
   }
 
   private pickBuildingColor() {
-    const r = this.rand();
-    if (r < 0.34) return palette.buildingLight;
-    if (r < 0.62) return palette.buildingDark;
-    if (r < 0.85) return palette.glass;
-    return 0xd9c9b8;
+    const cs = this.district.colors;
+    let r = this.rand() * cs.reduce((a, [, w]) => a + w, 0);
+    for (const [c, w] of cs) if ((r -= w) <= 0) return c;
+    return cs[0][0];
+  }
+
+  private waterTank(x: number, y: number, z: number) {
+    const wood = 0x8a6a4a;
+    for (const [ox, oz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) this.staticM.box(0.18, 2, 0.18, x + ox * 1.1, y + 1, z + oz * 1.1, 0x3a3742);
+    this.staticM.add(new THREE.CylinderGeometry(1.6, 1.6, 2.8, 8), wood, new THREE.Matrix4().makeTranslation(x, y + 3.4, z));
+    for (const hy of [2.6, 3.6, 4.4]) this.staticM.add(new THREE.CylinderGeometry(1.64, 1.64, 0.1, 8), 0x3a3742, new THREE.Matrix4().makeTranslation(x, y + hy, z));
+    this.staticM.add(new THREE.ConeGeometry(1.75, 1.1, 8), 0x6b5038, new THREE.Matrix4().makeTranslation(x, y + 5.35, z));
   }
 
   // ---------------------------------------------------------------- layout
@@ -198,13 +212,15 @@ export class City {
       for (let j = 0; j < n; j++) {
         const cx = this.blockCenter(i);
         const cz = this.blockCenter(j);
-        const isPark = has(cfg.parkBlocks, i, j);
-        const isPlaza = has(cfg.plazaBlocks, i, j);
-        const isSite = has(cfg.constructionBlocks, i, j);
+        const D = this.district;
+        const isPark = has(D.parkBlocks, i, j);
+        const isPlaza = has(D.plazaBlocks, i, j);
+        const isSite = has(D.constructionBlocks, i, j);
+        const isYard = has(D.yardBlocks, i, j);
         const surface: Surface = isPark ? 'grass' : 'cobble';
-        const slabColor = isPark ? palette.grass : isPlaza ? 0xcbbba5 : 0xb9b2aa;
+        const slabColor = isPark ? palette.grass : isPlaza ? 0xcbbba5 : isYard ? 0x9a948c : 0xb9b2aa;
         if (isPark || isPlaza) this.parkSpots.push(new THREE.Vector3(cx, 0, cz));
-        if (isSite) this.constructionSpots.push(new THREE.Vector3(cx, 0, cz));
+        if (isSite || isYard) this.constructionSpots.push(new THREE.Vector3(cx, 0, cz));
         // sidewalk slab = curb
         this.staticM.box(B, sh, B, cx, sh / 2, cz, slabColor);
         if (isPark) {
@@ -218,11 +234,13 @@ export class City {
         if (isPark) this.buildPark(cx, cz);
         else if (isPlaza) this.buildPlaza(cx, cz);
         else if (isSite) this.buildSite(cx, cz);
-        else if (i === cfg.landmarkBlock[0] && j === cfg.landmarkBlock[1]) this.buildLandmark(cx, cz);
+        else if (isYard) this.buildYard(cx, cz);
+        else if (i === D.landmarkBlock[0] && j === D.landmarkBlock[1]) this.buildLandmark(cx, cz);
         else this.buildLot(cx, cz);
 
         this.addSpawnPoints(i, j, cx, cz);
         this.addStreetFurniture(cx, cz, isPark);
+        if (!isPark && !isYard) this.addStreetTrees(cx, cz);
       }
     }
 
@@ -235,8 +253,9 @@ export class City {
         for (let t = a; t < b; t += 6.5) {
           for (const side of [-1, 1]) {
             const off = side * (cfg.roadWidth / 2 - 1.15);
-            if (this.rand() < cfg.parkedCarChance) this.cars.add(c + off, t, side > 0 ? Math.PI : 0, this.rand());
-            if (this.rand() < cfg.parkedCarChance) this.cars.add(t, c + off, side > 0 ? Math.PI / 2 : -Math.PI / 2, this.rand());
+            const pc = this.district.parkedCarChance;
+            if (this.rand() < pc && k !== this.district.elevatedAvenue) this.cars.add(c + off, t, side > 0 ? Math.PI : 0, this.rand());
+            if (this.rand() < pc) this.cars.add(t, c + off, side > 0 ? Math.PI / 2 : -Math.PI / 2, this.rand());
           }
         }
       }
@@ -247,13 +266,16 @@ export class City {
     for (let t = -half - 20; t < half + 20; t += 14 + this.rand() * 8) {
       const w = 12 + this.rand() * 6;
       for (const [x, z, ww, dd] of [[t, -ring - 9, w, 18], [t, ring + 9, w, 18], [-ring - 9, t, 18, w], [ring + 9, t, 18, w]]) {
-        const h = 18 + this.rand() * 40;
+        const [rh0, rh1] = this.district.ringHeight;
+        const h = rh0 + this.rand() * (rh1 - rh0);
         this.buildingM.box(ww, h, dd, x, h / 2, z, this.pickBuildingColor());
       }
     }
     for (const [w, d, x, z] of [[G, 2, 0, -ring - 1], [G, 2, 0, ring + 1], [2, G, -ring - 1, 0], [2, G, ring + 1, 0]]) {
       this.boxCollider(w, 30, d, x, 15, z, 'concrete');
     }
+
+    if (this.district.elevatedAvenue >= 0) this.buildElevated(this.roadCoord(this.district.elevatedAvenue));
 
     // build meshes (one per render chunk and material)
     this.decor.build(this.scene); // before the static layer: decor adds its metal parts to it
@@ -267,14 +289,15 @@ export class City {
     const inner = cfg.blockSize / 2 - cfg.sidewalkWidth;
     const gap = 0.4;
     const pattern = this.rand();
-    const ts = Math.abs(cx - this.timesSquare.x) < P && Math.abs(cz - this.timesSquare.z) < P;
+    const ts = this.district.timesSquare && Math.abs(cx - this.timesSquare.x) < P && Math.abs(cz - this.timesSquare.z) < P;
     this.lot = { cx, cz, ts };
     // skyscraper core: taller towards the middle of the district
+    const D = this.district;
     const centre = Math.max(0, 1 - Math.hypot(cx, cz) / (this.half * 0.95));
     const H = () =>
       Math.max(
         ts ? decorConfig.timesSquareMinHeight : 0,
-        cfg.minBuildingHeight + Math.pow(this.rand(), 1.4) * (cfg.maxBuildingHeight - cfg.minBuildingHeight) + centre * centre * cfg.centreHeightBoost * (0.4 + this.rand() * 0.6),
+        D.minHeight + Math.pow(this.rand(), 1.4) * (D.maxHeight - D.minHeight) + centre * centre * D.centreBoost * (0.4 + this.rand() * 0.6),
       );
     const x0 = cx - inner;
     const x1 = cx + inner;
@@ -296,8 +319,21 @@ export class City {
     }
   }
 
-  /** Art-deco landmark: stepped tower with setbacks, crown rings and a needle spire (fictional). */
   private buildLandmark(cx: number, cz: number) {
+    switch (this.district.landmark) {
+      case 'artDeco':
+        return this.buildArtDeco(cx, cz);
+      case 'bridgeTower':
+        return this.buildBridgeTower(cx, cz);
+      case 'stadium':
+        return this.buildStadium(cx, cz);
+      case 'gantry':
+        return this.buildGantry(cx, cz);
+    }
+  }
+
+  /** Art-deco landmark: stepped tower with setbacks, crown rings and a needle spire (fictional). */
+  private buildArtDeco(cx: number, cz: number) {
     const inner = cfg.blockSize / 2 - cfg.sidewalkWidth;
     this.lot = { cx, cz, ts: false };
     const stone = 0xdcc6a2;
@@ -435,6 +471,224 @@ export class City {
     for (let k = 0; k < 6; k++) this.props.cone(cx - 10 + k * 1.2, cz - 12, y);
   }
 
+  /** Rotated piece for the static layer: size, centre, yaw then pitch/roll. */
+  private piece(w: number, h: number, d: number, x: number, y: number, z: number, color: number, yaw = 0, pitch = 0, roll = 0) {
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, roll, 'YXZ'));
+    this.staticM.add(new THREE.BoxGeometry(w, h, d), color, new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1)));
+  }
+
+  private container(x: number, y: number, z: number, rotY: number) {
+    const cols = [0xc8453a, 0x2f6fa3, 0x2a8c82, 0xe0892f, 0x8b8f96, 0x6b4f8a];
+    const c = cols[Math.floor(this.rand() * cols.length)];
+    const L = 12;
+    const H = 2.6;
+    const W = 2.44;
+    this.staticM.box(L, H, W, x, y + H / 2, z, c, rotY);
+    const dark = new THREE.Color(c).multiplyScalar(0.7).getHex();
+    for (const e of [-1, 1]) {
+      const ox = Math.cos(rotY) * e * (L / 2 - 0.1);
+      const oz = -Math.sin(rotY) * e * (L / 2 - 0.1);
+      this.staticM.box(0.25, H + 0.04, W + 0.04, x + ox, y + H / 2, z + oz, dark, rotY);
+    }
+    // corrugation ribs on the long sides
+    for (let k = -5; k <= 5; k += 1) {
+      const ox = Math.cos(rotY) * k;
+      const oz = -Math.sin(rotY) * k;
+      this.staticM.box(0.12, H - 0.3, W + 0.06, x + ox, y + H / 2, z + oz, dark, rotY);
+    }
+    this.boxCollider(L, H, W, x, y + H / 2, z, 'metal', 'metal', rotY);
+  }
+
+  /** Container yard: two rows of stacked boxes, an open lane through the middle, a ramp up onto the boxes. */
+  private buildYard(cx: number, cz: number) {
+    const y = cfg.sidewalkHeight;
+    this.lot = { cx, cz, ts: false };
+    this.staticM.box(cfg.blockSize - 2 * cfg.sidewalkWidth, 0.03, cfg.blockSize - 2 * cfg.sidewalkWidth, cx, y + 0.015, cz, 0x7f7a73);
+    for (const [row, hs] of [[-7.5, [1, 2]], [7.5, [1 + Math.floor(this.rand() * 3), 1 + Math.floor(this.rand() * 3)]]] as [number, number[]][]) {
+      hs.forEach((n, k) => {
+        const x = cx + (k === 0 ? -6.5 : 6.5);
+        for (let l = 0; l < n; l++) this.container(x, y + l * 2.62, cz + row, 0);
+      });
+    }
+    // ramp up onto the single container (north row, west slot)
+    this.ramp(cx - 6.5, cz - 2.78, y, 5, 7, 2.6, 0, 0x8a8f96);
+    // a loose box in the lane to jump over
+    this.ramp(cx + 6.5, cz + 1.5, y, 5, 4, 0.9, Math.PI / 2, 0x8a8f96);
+  }
+
+  /** Elevated train along an avenue: steel deck on columns at the curbs, a parked train on top. */
+  private buildElevated(c: number) {
+    const H = 8.5;
+    const len = this.half * 2 + 30;
+    const steel = 0x4f5a5c;
+    const dark = 0x384143;
+    this.staticM.box(8.6, 0.7, len, c, H, 0, steel);
+    for (const e of [-1, 1]) {
+      this.staticM.box(0.5, 1.8, len, c + e * 4.3, H - 0.3, 0, dark);
+      // rails
+      this.staticM.box(0.15, 0.2, len, c + e * 1.9 + 0.7, H + 0.45, 0, 0x9aa3ad);
+      this.staticM.box(0.15, 0.2, len, c + e * 1.9 - 0.7, H + 0.45, 0, 0x9aa3ad);
+    }
+    const near = (z: number) => {
+      for (let j = 0; j <= cfg.blocks; j++) if (Math.abs(z - this.roadCoord(j)) < 9.5) return true;
+      return false;
+    };
+    for (let z = -this.half; z <= this.half; z += 12) {
+      if (near(z)) continue;
+      for (const e of [-1, 1]) {
+        this.staticM.box(0.7, H - 0.4, 0.7, c + e * 6.3, (H - 0.4) / 2, z, steel);
+        this.boxCollider(0.7, H - 0.4, 0.7, c + e * 6.3, (H - 0.4) / 2, z, 'metal');
+        this.piece(0.25, 3, 0.25, c + e * 5.4, H - 1.8, z, dark, 0, 0, e * 0.7);
+      }
+      this.staticM.box(13.3, 0.6, 0.7, c, H - 0.6, z, dark);
+    }
+    // a parked train of four cars
+    const z0 = -40;
+    for (let k = 0; k < 4; k++) {
+      const z = z0 + k * 15;
+      this.staticM.box(3, 3.2, 14.2, c - 1.9, H + 2.2, z, 0xc5cbd2);
+      this.staticM.box(3.05, 0.9, 13.6, c - 1.9, H + 2.6, z, 0x2d3346); // window band
+      this.staticM.box(3.06, 0.3, 14.2, c - 1.9, H + 1.5, z, 0x7c3a8c); // stripe
+    }
+  }
+
+  private addStreetTrees(cx: number, cz: number) {
+    const p = this.district.streetTrees;
+    if (p <= 0) return;
+    const edge = cfg.blockSize / 2 - 0.9;
+    const y = cfg.sidewalkHeight;
+    for (const [ox, oz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      for (const along of [-13.5, -4.5, 4.5, 13.5]) {
+        if (this.rand() >= p) continue;
+        const x = cx + ox * edge + (oz !== 0 ? along : 0);
+        const z = cz + oz * edge + (ox !== 0 ? along : 0);
+        const s = 0.85 + this.rand() * 0.35;
+        this.staticM.add(new THREE.CylinderGeometry(0.16 * s, 0.22 * s, 2.6 * s, 5), 0x6e5038, new THREE.Matrix4().makeTranslation(x, y + 1.3 * s, z));
+        this.staticM.add(new THREE.IcosahedronGeometry(1.7 * s, 0), this.rand() < 0.5 ? 0x5a9e4c : 0x6aae58, new THREE.Matrix4().makeTranslation(x, y + 3.6 * s, z));
+        const col = this.world.createCollider(RAPIER.ColliderDesc.cylinder(1.3 * s, 0.25).setCollisionGroups(GROUP_STATIC), this.staticBody(x, y + 1.3 * s, z));
+        tagCollider(col, { material: 'wood' });
+      }
+    }
+  }
+
+  /** Brooklyn: a granite bridge tower with two pointed arches, cables down to the plaza (fictional). */
+  private buildBridgeTower(cx: number, cz: number) {
+    const y = cfg.sidewalkHeight;
+    this.lot = { cx, cz, ts: false };
+    const stone = 0xb7a58c;
+    const darkStone = 0x8f7f6a;
+    this.staticM.box(29, 0.05, 29, cx, y + 0.03, cz, 0xa89c8e);
+    const legH = 34;
+    for (const e of [-1, 1]) {
+      this.staticM.box(5, legH, 7, cx + e * 8, y + legH / 2, cz, stone);
+      this.boxCollider(5, legH, 7, cx + e * 8, y + legH / 2, cz, 'concrete');
+      this.staticM.box(5.6, 1, 7.6, cx + e * 8, y + 0.5, cz, darkStone);
+    }
+    // upper body above the arch + cornice
+    this.staticM.box(21, 12, 7, cx, y + legH + 6, cz, stone);
+    this.staticM.box(22, 1, 8, cx, y + legH + 12.4, cz, darkStone);
+    this.staticM.box(22, 0.8, 8, cx, y + legH, cz, darkStone);
+    // pointed arch top inside the opening
+    for (const e of [-1, 1]) this.piece(7.2, 1.6, 7, cx + e * 2.7, y + legH - 3.2, cz, stone, 0, 0, -e * 0.75);
+    // twin gothic windows in the upper body
+    for (const e of [-1, 1]) {
+      this.staticM.box(3, 7, 7.2, cx + e * 4.5, y + legH + 6, cz, 0x5d5a66);
+      this.piece(2.2, 0.5, 7.3, cx + e * 4.5 - 0.75, y + legH + 9.8, cz, stone, 0, 0, 0.8);
+      this.piece(2.2, 0.5, 7.3, cx + e * 4.5 + 0.75, y + legH + 9.8, cz, stone, 0, 0, -0.8);
+    }
+    // suspension cables from the top down to anchors at the plaza edges
+    const top = y + legH + 12;
+    for (const e of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const x = cx + e * 8;
+        const z1 = cz + sz * 14;
+        const dz = z1 - cz;
+        const dy = top - (y + 1);
+        const L = Math.hypot(dz, dy);
+        const pitch = Math.atan2(dz, dy);
+        this.piece(0.35, L, 0.35, x, y + 1 + dy / 2, cz + dz / 2, 0xd9d4c7, 0, pitch);
+        this.staticM.box(1.6, 1.2, 1.6, x, y + 0.6, z1, darkStone);
+        this.boxCollider(1.6, 1.2, 1.6, x, y + 0.6, z1, 'concrete');
+      }
+    }
+  }
+
+  /** Bronx: a ballpark – arched outer wall, stands, green field, light towers (fictional). */
+  private buildStadium(cx: number, cz: number) {
+    const y = cfg.sidewalkHeight;
+    this.lot = { cx, cz, ts: false };
+    const R = 13.6;
+    const segs = 20;
+    const wallH = 11;
+    const seg = (2 * Math.PI * R) / segs + 0.2;
+    for (let k = 0; k < segs; k++) {
+      const a = (k / segs) * Math.PI * 2;
+      const x = cx + Math.sin(a) * R;
+      const z = cz + Math.cos(a) * R;
+      this.staticM.box(seg, wallH, 1, x, y + wallH / 2, z, 0xd9d1c3, a);
+      // arched openings on the outside
+      this.staticM.box(seg * 0.45, 4, 1.05, x, y + 6.5, z, 0x4a4552, a);
+      this.staticM.box(seg * 0.6, 0.6, 1.1, x, y + wallH, z, 0x2d5a8c, a);
+      // stands inside, tilted towards the field
+      const ri = R - 3.2;
+      this.piece(seg * 0.8, 0.6, 6, cx + Math.sin(a) * ri, y + 6, cz + Math.cos(a) * ri, k % 2 ? 0x2f6fa3 : 0x3c7db5, a, -0.75);
+    }
+    const c = this.world.createCollider(RAPIER.ColliderDesc.cylinder(wallH / 2, R + 0.5).setCollisionGroups(GROUP_STATIC), this.staticBody(cx, y + wallH / 2, cz));
+    tagCollider(c, { material: 'concrete' });
+    this.staticM.add(new THREE.CylinderGeometry(9, 9, 0.3, 20), 0x5aa64b, new THREE.Matrix4().makeTranslation(cx, y + 0.3, cz));
+    this.staticM.add(new THREE.CylinderGeometry(3, 3, 0.32, 4), 0xc99a6a, new THREE.Matrix4().makeTranslation(cx, y + 0.32, cz + 2));
+    for (const [ox, oz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+      const x = cx + ox * 12.5;
+      const z = cz + oz * 12.5;
+      this.staticM.box(0.6, 24, 0.6, x, y + 12, z, 0x6b737a);
+      this.staticM.box(4, 2.4, 0.5, x, y + 24, z, 0xfff3c4, Math.atan2(ox, oz));
+    }
+  }
+
+  /** Docks: a ship-to-shore container crane with its boom over the street, a box hanging from it. */
+  private buildGantry(cx: number, cz: number) {
+    const y = cfg.sidewalkHeight;
+    this.lot = { cx, cz, ts: false };
+    const red = 0xc8453a;
+    const white = 0xe9e4dc;
+    this.staticM.box(29, 0.04, 29, cx, y + 0.02, cz, 0x8a847c);
+    const legH = 30;
+    for (const ex of [-1, 1]) {
+      for (const ez of [-1, 1]) {
+        this.staticM.box(1.4, legH, 1.4, cx + ex * 9, y + legH / 2, cz + ez * 6, red);
+        this.boxCollider(1.4, legH, 1.4, cx + ex * 9, y + legH / 2, cz + ez * 6, 'metal');
+        this.staticM.box(2.4, 1.2, 3, cx + ex * 9, y + 0.6, cz + ez * 6, 0x3a3742); // bogie
+      }
+      this.staticM.box(1, 1, 13.4, cx + ex * 9, y + 12, cz, red);
+      this.staticM.box(1, 1, 13.4, cx + ex * 9, y + legH, cz, red);
+    }
+    for (const ez of [-1, 1]) this.staticM.box(19.4, 1.2, 1, cx, y + legH, cz + ez * 6, red);
+    // boom reaching out over the street to the east
+    this.staticM.box(60, 2.2, 3, cx + 12, y + legH + 2, cz, white);
+    this.staticM.box(60, 0.4, 3.2, cx + 12, y + legH + 0.8, cz, red);
+    // A-frame with stays
+    this.staticM.box(1, 14, 1, cx - 9, y + legH + 9, cz, white);
+    this.staticM.box(1, 14, 1, cx + 9, y + legH + 9, cz, white);
+    this.staticM.box(19, 1, 1, cx, y + legH + 16, cz, white);
+    for (const [x1, len] of [[cx + 42, 1], [cx - 18, 1]] as [number, number][]) {
+      const xa = x1 > cx ? cx + 9 : cx - 9;
+      const dx = x1 - xa;
+      const dy = -14;
+      const L = Math.hypot(dx, dy) * len;
+      this.piece(L, 0.3, 0.3, xa + dx / 2, y + legH + 16 + dy / 2, cz, 0xd9d4c7, 0, 0, Math.atan2(dy, dx));
+    }
+    // machinery house and trolley with a hanging container
+    this.staticM.box(8, 4, 5, cx - 12, y + legH + 5, cz, white);
+    const tx = cx + 25;
+    this.staticM.box(3, 1.5, 3.6, tx, y + legH + 0.2, cz, 0x3a3742);
+    for (const e of [-1, 1]) this.staticM.box(0.08, 16, 0.08, tx + e * 1.2, y + legH - 8, cz, 0x333333);
+    this.staticM.box(12.4, 0.5, 2.6, tx, y + legH - 16, cz, 0xf2b01e, Math.PI / 2);
+    this.staticM.box(12, 2.6, 2.44, tx, y + legH - 17.6, cz, 0x2f6fa3, Math.PI / 2);
+    // a few boxes waiting under the crane
+    this.container(cx, y, cz - 10.5, 0);
+    this.container(cx, y, cz + 10.5, 0);
+  }
+
   private addSpawnPoints(i: number, j: number, cx: number, cz: number) {
     const edge = cfg.blockSize / 2 - 1.4;
     const sides: [number, number][] = [
@@ -450,12 +704,12 @@ export class City {
         // street this side faces + nearest cross street
         let address: string;
         if (ox !== 0) {
-          const ave = AVENUES[i + (ox > 0 ? 1 : 0)];
-          const street = STREETS[Math.round((pos.z + (cfg.blocks / 2) * P) / P)];
+          const ave = this.district.avenues[i + (ox > 0 ? 1 : 0)];
+          const street = this.district.streets[Math.round((pos.z + (cfg.blocks / 2) * P) / P)];
           address = `${ave} & ${street}`;
         } else {
-          const street = STREETS[j + (oz > 0 ? 1 : 0)];
-          const ave = AVENUES[Math.round((pos.x + (cfg.blocks / 2) * P) / P)];
+          const street = this.district.streets[j + (oz > 0 ? 1 : 0)];
+          const ave = this.district.avenues[Math.round((pos.x + (cfg.blocks / 2) * P) / P)];
           address = `${street} & ${ave}`;
         }
         this.spawnPoints.push({ pos, out, block: [i, j], address });

@@ -8,6 +8,8 @@ export interface TaxiMesh {
   body: THREE.Group; // body geometry inside the pivot
   wheelPivots: THREE.Group[]; // steer (y rotation), positioned per suspension
   wheelSpins: THREE.Group[]; // spin (x rotation)
+  /** body paint (garage colour) */
+  paint: THREE.MeshLambertMaterial;
 }
 
 /** Pivot height of the body sway (≈ wheel centre height), relative to the chassis origin. */
@@ -163,7 +165,7 @@ export function buildTaxiMesh(wheelLocal: THREE.Vector3[], wheelRadius: number):
     wheelSpins.push(spin);
   }
 
-  return { root, bodyPivot, body, wheelPivots, wheelSpins };
+  return { root, bodyPivot, body, wheelPivots, wheelSpins, paint: yellow };
 }
 
 /** Soft round blob shadow (no shadow maps). */

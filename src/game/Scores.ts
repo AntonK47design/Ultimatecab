@@ -6,6 +6,8 @@ export interface ScoreEntry {
   date: number;
   /** round length in minutes (entries from before the option are 1-minute rounds) */
   minutes?: number;
+  /** district (entries from before districts are Midtown) */
+  district?: string;
 }
 
 const MAX = 10;
@@ -19,18 +21,18 @@ export class Scores {
     if (Array.isArray(raw)) this.list = raw.filter((e) => typeof e?.money === 'number');
   }
 
-  /** top 10 for one round length */
-  top(minutes: number) {
-    return this.list.filter((e) => (e.minutes ?? 1) === minutes).slice(0, MAX);
+  /** top 10 for one round length in one district */
+  top(minutes: number, district: string) {
+    return this.list.filter((e) => (e.minutes ?? 1) === minutes && (e.district ?? 'midtown') === district).slice(0, MAX);
   }
 
-  best(minutes: number) {
-    return this.top(minutes)[0]?.money ?? 0;
+  best(minutes: number, district: string) {
+    return this.top(minutes, district)[0]?.money ?? 0;
   }
 
   /** Adds a result and returns it (so it can be updated after "double money"). */
-  add(money: number, deliveries: number, minutes: number): ScoreEntry {
-    const e = { money, deliveries, date: Date.now(), minutes };
+  add(money: number, deliveries: number, minutes: number, district: string): ScoreEntry {
+    const e = { money, deliveries, date: Date.now(), minutes, district };
     this.list.push(e);
     this.sortAndSave();
     return e;
@@ -43,10 +45,11 @@ export class Scores {
 
   private sortAndSave() {
     this.list.sort((a, b) => b.money - a.money);
-    const kept = new Map<number, number>();
+    const kept = new Map<string, number>();
     this.list = this.list.filter((e) => {
-      const n = (kept.get(e.minutes ?? 1) ?? 0) + 1;
-      kept.set(e.minutes ?? 1, n);
+      const k = `${e.district ?? 'midtown'}:${e.minutes ?? 1}`;
+      const n = (kept.get(k) ?? 0) + 1;
+      kept.set(k, n);
       return n <= MAX;
     });
     Save.write({ scores: this.list });

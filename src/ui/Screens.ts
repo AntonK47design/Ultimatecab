@@ -1,9 +1,12 @@
 import { AudioEngine } from '../audio/AudioEngine';
 import { GameSfx } from '../audio/GameSfx';
 import type { ScoreEntry, Scores } from '../game/Scores';
+import type { Career } from '../game/Career';
 import { rules } from '../config/rules';
+import { careerConfig, MAX_LEVEL, UPGRADES, type UpgradeId } from '../config/career';
+import { districts, type District, type DistrictId } from '../config/districts';
 import { saveSettings, settings, type Quality } from '../game/Settings';
-import { lang, money, t } from './i18n';
+import { lang, money, t, type StringKey } from './i18n';
 import { el } from './Overlay';
 import { device } from '../platform/device';
 
@@ -14,10 +17,25 @@ export interface ScreenHooks {
   mainMenu(): void;
   continueAd(): Promise<boolean>;
   doubleAd(): Promise<boolean>;
+  dailyAd(): Promise<boolean>;
   qualityChanged(q: Quality): void;
+  travel(id: DistrictId): void;
+  garageChanged(): void;
+  moneySfx(): void;
+  hasAds(): boolean;
 }
 
-export interface RoundResult {
+/** Career side of a finished round. */
+export interface RoundProgress {
+  banked: number;
+  bank: number;
+  stars: number;
+  starsBefore: number;
+  unlocked: District[];
+  nextGoal: number | null;
+}
+
+export interface RoundResult extends RoundProgress {
   money: number;
   deliveries: number;
   bestTip: number;
@@ -27,15 +45,25 @@ export interface RoundResult {
   entry: ScoreEntry;
 }
 
-type ScreenName = 'start' | 'pause' | 'results' | 'settings' | 'leaderboard' | 'garage' | 'none';
+type ScreenName = 'start' | 'pause' | 'results' | 'settings' | 'leaderboard' | 'garage' | 'districts' | 'daily' | 'travel' | 'none';
 
 const LOGO = `<div class="logo"><span class="logo-a">TAXI</span><span class="logo-b">MAYHEM</span></div>`;
 
 /** Small inline icons (no emoji). */
-const ICON_CUP = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 3h12v2h3v3a4 4 0 0 1-4 4h-.4A5 5 0 0 1 13 15v3h3v3H8v-3h3v-3a5 5 0 0 1-3.6-3H7a4 4 0 0 1-4-4V5h3V3zm12 4v3a2 2 0 0 0 1-2V7h-1zM5 7v1a2 2 0 0 0 1 2V7H5z"/></svg>`;
-const ICON_CAB = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 3h6v2h1.5a2 2 0 0 1 1.9 1.4L19.6 10H21v2h-.5v6a1 1 0 0 1-1 1H18a1 1 0 0 1-1-1v-1H7v1a1 1 0 0 1-1 1H4.5a1 1 0 0 1-1-1v-6H3v-2h1.4l1.2-3.6A2 2 0 0 1 7.5 5H9V3zm-1.5 4-1 3h11l-1-3h-9zM7 13a1.3 1.3 0 1 0 0 2.6A1.3 1.3 0 0 0 7 13zm10 0a1.3 1.3 0 1 0 0 2.6A1.3 1.3 0 0 0 17 13z"/></svg>`;
+const svg = (d: string, cls = 'ico') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="${d}"/></svg>`;
+const ICON_CUP = svg('M6 3h12v2h3v3a4 4 0 0 1-4 4h-.4A5 5 0 0 1 13 15v3h3v3H8v-3h3v-3a5 5 0 0 1-3.6-3H7a4 4 0 0 1-4-4V5h3V3zm12 4v3a2 2 0 0 0 1-2V7h-1zM5 7v1a2 2 0 0 0 1 2V7H5z');
+const ICON_CAB = svg('M9 3h6v2h1.5a2 2 0 0 1 1.9 1.4L19.6 10H21v2h-.5v6a1 1 0 0 1-1 1H18a1 1 0 0 1-1-1v-1H7v1a1 1 0 0 1-1 1H4.5a1 1 0 0 1-1-1v-6H3v-2h1.4l1.2-3.6A2 2 0 0 1 7.5 5H9V3zm-1.5 4-1 3h11l-1-3h-9zM7 13a1.3 1.3 0 1 0 0 2.6A1.3 1.3 0 0 0 7 13zm10 0a1.3 1.3 0 1 0 0 2.6A1.3 1.3 0 0 0 17 13z');
+const STAR = 'M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z';
+const ICON_LOCK = svg('M7 10V7a5 5 0 0 1 10 0v3h1.5a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1H7zm2.5 0h5V7a2.5 2.5 0 0 0-5 0v3z');
+const ICON_PIN = svg('M12 2a7 7 0 0 1 7 7c0 5-7 13-7 13S5 14 5 9a7 7 0 0 1 7-7zm0 4.3A2.7 2.7 0 1 0 12 11.7 2.7 2.7 0 0 0 12 6.3z');
+const ICON_COIN = svg('M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm1 4h-2v1.2c-1.7.3-2.8 1.4-2.8 2.8 0 1.8 1.5 2.4 3.4 2.9 1.5.4 2 .7 2 1.3s-.7 1-1.7 1c-1.1 0-1.9-.5-2-1.3H7.9c.1 1.6 1.3 2.6 3.1 2.9V19h2v-1.2c1.8-.3 2.9-1.4 2.9-2.9 0-1.9-1.6-2.5-3.5-3-1.4-.3-1.9-.6-1.9-1.2 0-.5.6-.9 1.5-.9s1.6.4 1.7 1.1h2c-.1-1.5-1.1-2.5-2.7-2.8V6z');
+const ICON_CAL = svg('M7 2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2V2zM5 9v10h14V9H5zm2 2h4v4H7v-4z');
+const ICON_CHECK = svg('M9.5 16.2 5.3 12l-1.8 1.8 6 6L21 8.3l-1.8-1.8z');
 
-/** Menu screens (HTML). Only one is visible at a time; settings/leaderboard/garage return to the previous one. */
+const stars = (n: number, cls = 'stars') => `<span class="${cls}">${[0, 1, 2].map((i) => svg(STAR, `star ${i < n ? 'on' : ''}`)).join('')}</span>`;
+const fill = (s: string, v: Record<string, string>) => s.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? '');
+
+/** Menu screens (HTML). Only one is visible at a time; settings/leaderboard/garage/districts return to the previous one. */
 export class Screens {
   private root: HTMLDivElement;
   private current: ScreenName = 'none';
@@ -43,15 +71,17 @@ export class Screens {
   private sfx = new GameSfx();
   private result: RoundResult | null = null;
   private busy = false;
+  private dailyShown = false;
 
   constructor(
     private hooks: ScreenHooks,
     private scores: Scores,
+    private career: Career,
   ) {
     this.root = el('div', 'screens hidden', '');
     this.root.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
-      if (!btn || this.busy) return;
+      if (!btn || this.busy || btn.hasAttribute('disabled')) return;
       this.sfx.click();
       void this.act(btn.dataset.act!, btn);
     });
@@ -74,6 +104,15 @@ export class Screens {
     return this.current;
   }
 
+  private async withBusy(fn: () => Promise<void>) {
+    this.busy = true;
+    try {
+      await fn();
+    } finally {
+      this.busy = false;
+    }
+  }
+
   private async act(a: string, btn: HTMLElement) {
     switch (a) {
       case 'play':
@@ -94,11 +133,43 @@ export class Screens {
       case 'settings':
       case 'leaderboard':
       case 'garage':
-        this.previous = this.current;
+      case 'districts':
+        this.previous = this.current === 'results' || this.current === 'pause' ? this.current : 'start';
         this.show(a);
         break;
       case 'back':
         this.show(this.previous);
+        break;
+      case 'travel':
+        this.hooks.travel(btn.dataset.d as DistrictId);
+        break;
+      case 'upgrade':
+        if (this.career.buyUpgrade(btn.dataset.u as UpgradeId)) {
+          this.hooks.moneySfx();
+          this.hooks.garageChanged();
+        }
+        this.show('garage');
+        break;
+      case 'paint':
+        if (this.career.choosePaint(btn.dataset.p!)) {
+          this.hooks.garageChanged();
+          if (btn.dataset.buy) this.hooks.moneySfx();
+        }
+        this.show('garage');
+        break;
+      case 'collect':
+        this.career.claimDaily(false);
+        this.hooks.moneySfx();
+        this.show('start');
+        break;
+      case 'dailyDouble':
+        await this.withBusy(async () => {
+          if (await this.hooks.dailyAd()) {
+            this.career.claimDaily(true);
+            this.hooks.moneySfx();
+            this.show('start');
+          }
+        });
         break;
       case 'vibration':
         settings.vibration = !settings.vibration;
@@ -117,25 +188,19 @@ export class Screens {
         this.show('settings');
         break;
       case 'continue':
-        this.busy = true;
-        try {
+        await this.withBusy(async () => {
           if (await this.hooks.continueAd()) this.hide();
-        } finally {
-          this.busy = false;
-        }
+        });
         break;
       case 'double':
-        this.busy = true;
-        try {
+        await this.withBusy(async () => {
           if ((await this.hooks.doubleAd()) && this.result) {
             this.result.money *= 2;
             this.result.canDouble = false;
-            this.result.record = this.result.money >= this.scores.best(settings.roundMinutes) && this.result.money > 0;
+            this.result.record = this.result.money >= this.scores.best(settings.roundMinutes, this.career.district.id) && this.result.money > 0;
             this.showResults(this.result);
           }
-        } finally {
-          this.busy = false;
-        }
+        });
         break;
     }
   }
@@ -150,48 +215,175 @@ export class Screens {
     this.show('results');
   }
 
-  /** Top 5 for the chosen round length, shown on the right of the start screen (landscape). */
+  /** New career numbers after "double money" (shown with the next render). */
+  updateProgress(p: RoundProgress) {
+    if (this.result) Object.assign(this.result, p, { unlocked: [...this.result.unlocked, ...p.unlocked] });
+  }
+
+  /** Title card while a district is being built. */
+  showTravel(d: District) {
+    this.current = 'travel';
+    this.root.classList.remove('hidden');
+    this.root.dataset.screen = 'travel';
+    this.root.innerHTML = `
+      <div class="travel">
+        <div class="travel-to">${t('travelTo')}</div>
+        <div class="travel-name">${d.name}</div>
+        <div class="travel-blurb">${t(d.blurb as StringKey)}</div>
+      </div>`;
+  }
+
+  // ------------------------------------------------------------ pieces
+  private taskText() {
+    const c = this.career.challenge;
+    const n = c.kind === 'money' || c.kind === 'districtMoney' ? money(c.target) : String(c.target);
+    const d = c.district ? districts.find((x) => x.id === c.district)?.name ?? '' : '';
+    return fill(t(`task_${c.kind}` as StringKey), { n, d });
+  }
+
+  private taskBlock(cls: string) {
+    const c = this.career.challenge;
+    return `<div class="${cls} ${c.done ? 'done' : ''}">
+        <div class="task-head">${ICON_CAL} ${t('dailyTask')}<span class="chip">${c.done ? ICON_CHECK + ' ' + t('done') : '+' + money(careerConfig.challengeReward)}</span></div>
+        <div class="task-text">${this.taskText()}</div>
+      </div>`;
+  }
+
+  /** Top 5 for the chosen district and round length, shown on the right of the start screen (landscape), plus the daily task. */
   private boardCard() {
-    const top = this.scores.top(settings.roundMinutes).slice(0, 5);
+    const top = this.scores.top(settings.roundMinutes, this.career.district.id).slice(0, 5);
     const rows = Array.from({ length: 5 }, (_, i) => {
       const e = top[i];
       return `<li class="${e ? '' : 'empty'}"><span class="rank r${i + 1}">${i + 1}</span><b>${e ? money(e.money) : '—'}</b><span class="rides">${e ? `${e.deliveries} ${ICON_CAB}` : ''}</span></li>`;
     }).join('');
     return `
-      <div class="board-card" data-act="leaderboard">
-        <div class="board-head"><span>${ICON_CUP} ${t('topDrivers')}</span><span class="chip">${settings.roundMinutes} ${t('min')}</span></div>
-        <ol>${rows}</ol>
-        ${top.length ? '' : `<div class="board-empty">${t('beFirst')}</div>`}
-        <div class="board-foot">${t('allScores')} ›</div>
+      <div class="side-cards">
+        <div class="board-card" data-act="leaderboard">
+          <div class="board-head"><span>${ICON_CUP} ${t('topDrivers')}</span><span class="chip">${settings.roundMinutes} ${t('min')}</span></div>
+          <ol>${rows}</ol>
+          ${top.length ? '' : `<div class="board-empty">${t('beFirst')}</div>`}
+          <div class="board-foot">${t('allScores')} ›</div>
+        </div>
+        ${this.taskBlock('task-card')}
       </div>`;
   }
 
+  private bankChip() {
+    return `<div class="bank-chip">${ICON_COIN}<b>${money(this.career.bank)}</b><span class="total-stars">${svg(STAR, 'star on')}${this.career.totalStars}</span></div>`;
+  }
+
+  private districtChip() {
+    const d = this.career.district;
+    return `<button class="district-chip" data-act="districts">${ICON_PIN}<span class="dname">${d.name}</span>${stars(this.career.stars(d))}<span class="dchange">${t('change')} ›</span></button>`;
+  }
+
+  // ------------------------------------------------------------ screens
   show(name: ScreenName) {
+    // the daily bonus greets the player once per session on the start screen
+    if (name === 'start' && !this.dailyShown && this.career.dailyAvailable()) {
+      this.dailyShown = true;
+      name = 'daily';
+    }
     this.current = name;
     this.root.classList.toggle('hidden', name === 'none');
     this.root.dataset.screen = name;
     const touch = device.touch;
-    const best = this.scores.best(settings.roundMinutes);
+    const district = this.career.district;
+    const best = this.scores.best(settings.roundMinutes, district.id);
     const minutes = `<div class="minutes"><span>${t('roundLength')}</span><div class="segs">${rules.roundMinutes
       .map((m) => `<button class="seg ${settings.roundMinutes === m ? 'on' : ''}" data-act="minutes" data-m="${m}">${m} ${t('min')}</button>`)
       .join('')}</div></div>`;
     switch (name) {
       case 'start':
         this.root.innerHTML = `
+          ${this.bankChip()}
           <div class="panel start">
             ${LOGO}
             <button class="btn big" data-act="play">${t('drive')}</button>
+            ${this.districtChip()}
             ${minutes}
             <div class="row">
               <button class="btn small" data-act="garage">${t('garage')}</button>
               <button class="btn small lb-btn" data-act="leaderboard">${t('leaderboard')}</button>
               <button class="btn small" data-act="settings">${t('settings')}</button>
             </div>
+            ${this.taskBlock('task-line')}
             <div class="hint">${t('goal')}<br>${t(touch ? 'controlsHintTouch' : 'controlsHint')}<br>${t(touch ? 'driftHintTouch' : 'driftHint')}</div>
             ${best > 0 ? `<div class="best">${t('best')} (${settings.roundMinutes} ${t('min')}): <b>${money(best)}</b></div>` : ''}
           </div>
           ${this.boardCard()}`;
         break;
+      case 'daily': {
+        const a = this.career.dailyAvailable() ?? { streak: this.career.streak, amount: 0 };
+        const days = careerConfig.dailyBonus
+          .map((v, i) => `<div class="day ${i + 1 < a.streak ? 'past' : i + 1 === a.streak ? 'today' : ''}"><span>${t('day')} ${i + 1}</span><b>${money(v)}</b></div>`)
+          .join('');
+        this.root.innerHTML = `
+          <div class="panel daily">
+            <h1>${t('dailyBonus')}</h1>
+            <div class="days">${days}</div>
+            <div class="result-money">+${money(a.amount)}</div>
+            <button class="btn big" data-act="collect">${t('collect')}</button>
+            ${this.hooks.hasAds() ? `<button class="btn ad" data-act="dailyDouble">▶ ${t('doubleDaily')} (${money(a.amount * 2)})</button>` : ''}
+            <p class="small-note">${t('dailyHint')}</p>
+          </div>`;
+        break;
+      }
+      case 'districts': {
+        const total = this.career.totalStars;
+        const cards = districts
+          .map((d) => {
+            const open = this.career.unlocked(d);
+            const here = d.id === district.id;
+            return `<button class="dcard ${open ? '' : 'locked'} ${here ? 'here' : ''} d-${d.id}" data-act="travel" data-d="${d.id}" ${open ? '' : 'disabled'}>
+              <span class="dcard-name">${d.name}</span>
+              ${open ? stars(this.career.stars(d)) : `<span class="dcard-lock">${ICON_LOCK} ${d.unlockStars} ${t('starsNeeded')}</span>`}
+              <span class="dcard-blurb">${t(d.blurb as StringKey)}</span>
+              <span class="dcard-fare">${t('moneyX')} ×${d.moneyFactor}</span>
+            </button>`;
+          })
+          .join('');
+        this.root.innerHTML = `
+          <div class="panel districts">
+            <h1>${t('districts')} <span class="total-stars dark">${svg(STAR, 'star on')}${total}</span></h1>
+            <div class="dgrid">${cards}</div>
+            <button class="btn" data-act="back">${t('back')}</button>
+          </div>`;
+        break;
+      }
+      case 'garage': {
+        const c = this.career;
+        const ups = UPGRADES.map((u) => {
+          const lvl = c.level(u);
+          const price = c.upgradePrice(u);
+          const pips = Array.from({ length: MAX_LEVEL }, (_, i) => `<i class="${i < lvl ? 'on' : ''}"></i>`).join('');
+          return `<div class="upg">
+              <div class="upg-txt"><b>${t(u)}</b><span>${t(`${u}_info` as StringKey)}</span><div class="pips">${pips}</div></div>
+              ${price === null ? `<span class="chip">${t('maxed')}</span>` : `<button class="btn small buy" data-act="upgrade" data-u="${u}" ${c.bank >= price ? '' : 'disabled'}>${money(price)}</button>`}
+            </div>`;
+        }).join('');
+        const paints = careerConfig.paints
+          .map((p) => {
+            const own = c.owns(p.id);
+            const on = c.paint.id === p.id;
+            const can = own || c.bank >= p.price;
+            return `<button class="paint ${on ? 'on' : ''}" data-act="paint" data-p="${p.id}" ${own ? '' : 'data-buy="1"'} ${can ? '' : 'disabled'}>
+                <span class="swatch" style="background:#${p.color.toString(16).padStart(6, '0')}"></span>
+                <span class="pname">${t(`paint_${p.id}` as StringKey)}</span>
+                <span class="pprice">${on ? t('equipped') : own ? t('owned') : money(p.price)}</span>
+              </button>`;
+          })
+          .join('');
+        this.root.innerHTML = `
+          <div class="panel garage">
+            <h1>${t('garage')} <span class="bank-inline">${ICON_COIN}${money(c.bank)}</span></h1>
+            <div class="upgs">${ups}</div>
+            <h2>${t('paintJobs')}</h2>
+            <div class="paints">${paints}</div>
+            <button class="btn" data-act="back">${t('back')}</button>
+          </div>`;
+        break;
+      }
       case 'pause':
         this.root.innerHTML = `
           <div class="panel">
@@ -204,6 +396,7 @@ export class Screens {
         break;
       case 'results': {
         const r = this.result!;
+        const goal = r.nextGoal === null ? `<span>${t('allStars')}</span>` : `<span>${t('nextStar')}: <b>${money(r.nextGoal)}</b> / ${settings.roundMinutes} ${t('min')}</span>`;
         this.root.innerHTML = `
           <div class="panel results">
             <h1>${t('timeUp')}</h1>
@@ -214,12 +407,20 @@ export class Screens {
               <div><span>${t('bestTip')}</span><b>${money(r.bestTip)}</b></div>
               <div><span>${t('best')}</span><b>${money(Math.max(best, r.money))}</b></div>
             </div>
+            <div class="progress-row">
+              <span class="pdist">${district.name}</span>${stars(r.stars, `stars ${r.stars > r.starsBefore ? 'new' : ''}`)}${goal}
+            </div>
+            <div class="bank-line">${ICON_COIN} +${money(r.banked)} ${t('banked')} · ${t('bank')}: <b>${money(r.bank)}</b></div>
+            ${r.unlocked.map((d) => `<div class="unlock">${t('unlockedNew')} <b>${d.name}</b></div>`).join('')}
             <button class="btn big" data-act="restart">${t('again')}</button>
             <div class="row">
               ${r.canContinue ? `<button class="btn ad" data-act="continue">▶ ${t('continueAd')}</button>` : ''}
               ${r.canDouble && r.money > 0 ? `<button class="btn ad" data-act="double">▶ ${t('doubleAd')}</button>` : ''}
             </div>
-            <button class="btn small" data-act="menu">${t('mainMenu')}</button>
+            <div class="row">
+              <button class="btn small" data-act="garage">${t('garage')}</button>
+              <button class="btn small" data-act="menu">${t('mainMenu')}</button>
+            </div>
           </div>`;
         break;
       }
@@ -240,26 +441,20 @@ export class Screens {
       case 'leaderboard': {
         const fmt = new Intl.DateTimeFormat(lang, { day: '2-digit', month: '2-digit' });
         const rows = this.scores
-          .top(settings.roundMinutes)
+          .top(settings.roundMinutes, district.id)
           .map((e, i) => `<tr${e === this.result?.entry ? ' class="mine"' : ''}><td>${i + 1}.</td><td>${money(e.money)}</td><td>${e.deliveries} ${ICON_CAB}</td><td>${fmt.format(e.date)}</td></tr>`)
           .join('');
         this.root.innerHTML = `
           <div class="panel">
             <h1>${t('leaderboard')}</h1>
+            <div class="sub">${district.name}</div>
             ${minutes}
             ${rows ? `<table class="scores">${rows}</table>` : `<p>${t('noScores')}</p>`}
             <button class="btn" data-act="back">${t('back')}</button>
           </div>`;
         break;
       }
-      case 'garage':
-        this.root.innerHTML = `
-          <div class="panel">
-            <h1>${t('garage')}</h1>
-            <p>${t('comingSoon')}</p>
-            <button class="btn" data-act="back">${t('back')}</button>
-          </div>`;
-        break;
+      case 'travel':
       case 'none':
         break;
     }

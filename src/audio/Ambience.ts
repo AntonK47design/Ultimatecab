@@ -62,6 +62,11 @@ export class Ambience {
     lfo.start();
   }
 
+  /** New district: new spots for pigeons, building sites and the busy centre. */
+  setSpots(spots: AmbienceSpots) {
+    this.spots = spots;
+  }
+
   update(dt: number, listener: THREE.Vector3) {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;

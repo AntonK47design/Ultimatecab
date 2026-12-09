@@ -53,6 +53,8 @@ export class PassengerManager {
   private boarding: { w: Waiting } | null = null;
   private leaving: Passenger[] = [];
   enabled = true;
+  /** district money multiplier (fare, time bonus, wish tips) */
+  moneyFactor = 1;
 
   constructor(
     private scene: THREE.Scene,
@@ -210,21 +212,22 @@ export class PassengerManager {
   }
 
   private deliver(r: Ride, taxi: Taxi) {
-    let fare = Math.round(rules.fareBase + rules.farePerBlock * r.blocks);
-    const timeBonus = Math.round(Math.max(0, r.par - r.elapsed) * rules.timeBonusPerSecond);
+    const m = this.moneyFactor;
+    let fare = Math.round((rules.fareBase + rules.farePerBlock * r.blocks) * m);
+    const timeBonus = Math.round(Math.max(0, r.par - r.elapsed) * rules.timeBonusPerSecond * m);
     let wishTip = 0;
     let wishMet = false;
     let stuntTips = Math.round(r.stuntTips);
     switch (r.wish) {
       case 'rush':
         if (!r.late) {
-          wishTip = rules.rushTip * 2 + stuntTips; // stunt tips doubled
+          wishTip = Math.round(rules.rushTip * 2 * m) + stuntTips; // stunt tips doubled
           wishMet = true;
         } else fare = Math.round(fare * 0.5);
         break;
       case 'cake':
         if (r.cakeHealth > 0.05) {
-          wishTip = Math.round(rules.cakeTip * r.cakeHealth);
+          wishTip = Math.round(rules.cakeTip * r.cakeHealth * m);
           wishMet = r.cakeHealth > 0.75;
         }
         break;

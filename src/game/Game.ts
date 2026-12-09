@@ -40,6 +40,12 @@ import { trafficConfig } from '../config/traffic';
 import { Scores, type ScoreEntry } from './Scores';
 import { qualityPixelRatio, settings, vibrate } from './Settings';
 import { Stunts, type StuntEvent } from './Stunts';
+import { Career } from './Career';
+import { careerConfig } from '../config/career';
+import { districtById, type District, type DistrictId } from '../config/districts';
+
+/** Car values before garage upgrades. */
+const BASE_CAR = { maxSpeed: vehicleConfig.maxSpeed, launchAccel: vehicleConfig.launchAccel, frontGrip: vehicleConfig.frontGrip, rearGrip: vehicleConfig.rearGrip };
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const NO_INPUT: InputState = { left: false, right: false, gas: false, brake: false, horn: false };
@@ -78,6 +84,13 @@ export class Game {
   private touch: TouchControls;
   private speedo = new Speedometer();
   private scores = new Scores();
+  private career = new Career();
+  /** scene objects and physics bodies that belong to the loaded district */
+  /** scene objects that are not part of any district (taxi, effects, markers) */
+  private coreObjs: Set<THREE.Object3D> | null = null;
+  private keepBodies = new Set<number>();
+  private banked = 0;
+  private roundStats = { jump: 0, drift: 0, nearMiss: 0 };
   private chassisHandles: Set<number>;
   private spawn: { x: number; y: number; z: number };
   private spawnYaw = 0;
@@ -140,12 +153,6 @@ export class Game {
       this.track = new TestTrack(this.world, this.scene);
       this.spawn = gameConfig.spawn;
     } else {
-      this.city = new City(this.world, this.scene);
-      this.ambience = new Ambience({
-        pigeons: this.city.parkSpots,
-        construction: [...this.city.constructionSpots, ...this.city.decor.scaffoldSpots],
-        centre: this.city.timesSquare,
-      });
       const s = cityConfig.spawnRoad;
       this.spawn = { x: s.x, y: 1.4, z: s.z };
       this.spawnYaw = s.yaw;
@@ -162,21 +169,8 @@ export class Game {
     this.arrow.setMode('none');
     this.column = new LightColumn(this.scene);
 
-    if (this.city) {
-      this.passengers = new PassengerManager(this.scene, this.city, {
-        onBoard: (r) => this.onBoard(r),
-        onDeliver: (d, at) => this.onDeliver(d, at),
-        onRushLate: (r) => this.onRushLate(r),
-      });
-      this.passengers.reset(this.taxi.position);
-      this.traffic = new Traffic(this.world, this.scene, trafficConfig.count[settings.quality] ?? 12, this.taxi.position);
-      this.traffic.onHonk = (at) => this.sfx.honk(at);
-      this.peds = new Pedestrians(this.scene, pedestrianConfig.count[settings.quality] ?? 40, this.taxi.position);
-      this.peds.onScream = (_at, pitch) => this.voices.say('scream', pitch);
-      this.peds.onScold = (_at, pitch) => this.voices.say('scold', pitch);
-      this.stunts = new Stunts([...this.city.cars.cars, ...this.traffic.cars]);
-      this.stunts.onStunt = (e) => this.onStunt(e);
-    }
+    this.applyGarage();
+    if (!testTrack) this.buildDistrict(this.career.district);
 
     this.cam = new FollowCamera(window.innerWidth / window.innerHeight, this.world);
     this.applyQuality();
@@ -197,8 +191,14 @@ export class Game {
         continueAd: () => this.continueAd(),
         doubleAd: () => this.doubleAd(),
         qualityChanged: () => this.applyQuality(),
+        travel: (id) => this.travel(id),
+        garageChanged: () => this.applyGarage(),
+        dailyAd: () => this.platform.showRewardedAd('daily'),
+        moneySfx: () => this.sfx.cash(),
+        hasAds: () => this.platform.hasRewardedAds,
       },
       this.scores,
+      this.career,
     );
 
     this.input.onAction = (a) => {
@@ -228,6 +228,97 @@ export class Game {
       this.hud.show(true);
       this.touch.setEnabled(true);
     } else this.toMenu();
+  }
+
+  // --------------------------------------------------------------- districts
+  /** Builds a district (city, traffic, pedestrians, passengers) and remembers what belongs to it. */
+  private buildDistrict(d: District) {
+    this.coreObjs ??= new Set(this.scene.children);
+    this.keepBodies.clear();
+    this.world.bodies.forEach((b) => this.keepBodies.add(b.handle));
+
+    const city = (this.city = new City(this.world, this.scene, d));
+    const spots = {
+      pigeons: city.parkSpots,
+      construction: [...city.constructionSpots, ...city.decor.scaffoldSpots],
+      centre: d.timesSquare ? city.timesSquare : city.landmarkPos,
+    };
+    if (this.ambience) this.ambience.setSpots(spots);
+    else this.ambience = new Ambience(spots);
+    this.passengers = new PassengerManager(this.scene, city, {
+      onBoard: (r) => this.onBoard(r),
+      onDeliver: (dl, at) => this.onDeliver(dl, at),
+      onRushLate: (r) => this.onRushLate(r),
+    });
+    this.passengers.moneyFactor = d.moneyFactor;
+    this.passengers.reset(this.taxi.position);
+    const traffic = (this.traffic = new Traffic(this.world, this.scene, Math.round((trafficConfig.count[settings.quality] ?? 12) * d.trafficFactor), this.taxi.position));
+    traffic.onHonk = (at) => this.sfx.honk(at);
+    this.peds = new Pedestrians(this.scene, Math.round((pedestrianConfig.count[settings.quality] ?? 40) * d.pedFactor), this.taxi.position);
+    this.peds.onScream = (_at, pitch) => this.voices.say('scream', pitch);
+    this.peds.onScold = (_at, pitch) => this.voices.say('scold', pitch);
+    this.stunts = new Stunts([...city.cars.cars, ...traffic.cars]);
+    this.stunts.onStunt = (e) => this.onStunt(e);
+    (this.scene.fog as THREE.Fog).color.setHex(d.fog);
+    document.documentElement.style.setProperty('--sky-bottom', '#' + d.fog.toString(16).padStart(6, '0'));
+  }
+
+  /** Removes the loaded district from scene and physics world (the taxi and effects stay). */
+  private teardownDistrict() {
+    this.passengers?.reset(this.taxi.position);
+    // everything that is not core belongs to the district (also objects added after the build, e.g. instanced props)
+    for (const o of this.scene.children.filter((c) => !this.coreObjs!.has(c))) {
+      this.scene.remove(o);
+      o.traverse((c) => {
+        const m = c as THREE.Mesh;
+        if (m.geometry) m.geometry.dispose();
+        const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
+        for (const mat of mats) {
+          (mat as THREE.MeshLambertMaterial).map?.dispose();
+          mat.dispose();
+        }
+      });
+    }
+    const drop: RAPIER.RigidBody[] = [];
+    this.world.bodies.forEach((b) => {
+      if (!this.keepBodies.has(b.handle)) drop.push(b);
+    });
+    for (const b of drop) this.world.removeRigidBody(b);
+    this.contactCooldown.clear();
+    this.city = null;
+    this.passengers = null;
+    this.traffic = null;
+    this.peds = null;
+    this.stunts = null;
+  }
+
+  /** Drive to another district: short title card, rebuild, back to the menu. */
+  private travel(id: DistrictId) {
+    const d = districtById(id);
+    if (!this.career.setDistrict(id) || d.id === this.city?.district.id) {
+      this.screens.show('start');
+      return;
+    }
+    this.screens.showTravel(d);
+    // let the title card paint first, then rebuild in one go
+    setTimeout(() => {
+      this.teardownDistrict();
+      this.buildDistrict(d);
+      this.applyQuality();
+      this.toMenu();
+    }, 60);
+  }
+
+  /** Garage upgrades and paint → car values and body colour. */
+  private applyGarage() {
+    const c = this.career;
+    const e = c.level('engine');
+    const g = c.level('tires');
+    vehicleConfig.maxSpeed = BASE_CAR.maxSpeed * (1 + careerConfig.engineSpeedPerLevel * e);
+    vehicleConfig.launchAccel = BASE_CAR.launchAccel * (1 + careerConfig.engineAccelPerLevel * e);
+    vehicleConfig.frontGrip = BASE_CAR.frontGrip * (1 + careerConfig.tiresGripPerLevel * g);
+    vehicleConfig.rearGrip = BASE_CAR.rearGrip * (1 + careerConfig.tiresGripPerLevel * g);
+    this.taxi.mesh.paint.color.setHex(c.paint.color);
   }
 
   start() {
@@ -265,14 +356,16 @@ export class Game {
     this.resetTaxi();
     this.passengers?.reset(this.taxi.position);
     this.stunts?.reset();
-    this.time = settings.roundMinutes === 1 ? rules.startTime : settings.roundMinutes * 60;
+    this.time = (settings.roundMinutes === 1 ? rules.startTime : settings.roundMinutes * 60) + this.career.level('meter') * careerConfig.meterSecondsPerLevel;
     this.money = 0;
+    this.banked = 0;
+    this.roundStats = { jump: 0, drift: 0, nearMiss: 0 };
     this.deliveries = 0;
     this.bestTip = 0;
     this.continued = false;
     this.doubled = false;
     this.entry = null;
-    this.bestBefore = this.scores.best(settings.roundMinutes);
+    this.bestBefore = this.scores.best(settings.roundMinutes, this.career.district.id);
     this.combo = 0;
     this.comboTimer = 0;
     this.column.show(null);
@@ -298,8 +391,9 @@ export class Game {
     this.sfx.roundEnd();
     vibrate([80, 60, 80]);
     if (this.entry) this.scores.update(this.entry, this.money);
-    else this.entry = this.scores.add(this.money, this.deliveries, settings.roundMinutes);
+    else this.entry = this.scores.add(this.money, this.deliveries, settings.roundMinutes, this.career.district.id);
     const record = this.money > this.bestBefore && this.money > 0;
+    const progress = this.bankRound();
     if (record) setTimeout(() => this.sfx.record(), 700);
     this.submitScore();
     this.screens.showResults({
@@ -310,6 +404,7 @@ export class Game {
       canContinue: !this.continued && this.platform.hasRewardedAds,
       canDouble: !this.doubled && this.platform.hasRewardedAds,
       entry: this.entry,
+      ...progress,
     });
   }
 
@@ -333,9 +428,35 @@ export class Game {
     this.doubled = true;
     this.money *= 2;
     if (this.entry) this.scores.update(this.entry, this.money);
+    this.screens.updateProgress(this.bankRound());
     this.submitScore();
     this.sfx.cash();
     return true;
+  }
+
+  /** Banks what the round earned since the last time (continue / double), updates stars. */
+  private bankRound() {
+    const r = this.career.recordRound(this.money, settings.roundMinutes, this.money - this.banked);
+    this.banked = this.money;
+    return { banked: this.money, stars: r.starsAfter, starsBefore: r.starsBefore, unlocked: r.unlockedNow, nextGoal: this.career.nextGoal(settings.roundMinutes), bank: this.career.bank };
+  }
+
+  /** Daily task: checked whenever money, deliveries or stunts change during a round. */
+  private checkChallenge() {
+    const c = this.career.challenge;
+    if (c.done) return;
+    const v: Record<string, number> = {
+      deliveries: this.deliveries,
+      money: this.money,
+      jump: this.roundStats.jump,
+      drift: this.roundStats.drift,
+      nearMiss: this.roundStats.nearMiss,
+      districtMoney: c.district === this.career.district.id ? this.money : 0,
+    };
+    if ((v[c.kind] ?? 0) >= c.target && this.career.completeChallenge()) {
+      this.hud.toast(`${t('taskDone')} +${money(careerConfig.challengeReward)}`, 'good', 2.4);
+      setTimeout(() => this.sfx.record(), 300);
+    }
   }
 
   /** Platform leaderboard (YouTube, Yandex, ...): one board per round length. */
@@ -679,7 +800,9 @@ export class Game {
     const mult = 1 + rules.comboStep * (this.combo - 1);
     const r = this.passengers?.ride;
     const party = r?.wish === 'party' ? rules.partyMultiplier : 1;
-    const tip = Math.max(1, Math.round(e.tip * mult * party));
+    const tip = Math.max(1, Math.round(e.tip * mult * party * (this.city?.district.moneyFactor ?? 1)));
+    this.roundStats[e.kind]++;
+    this.checkChallenge();
     const label = t(e.kind);
     if (r) {
       this.passengers!.addStuntTip(tip);
@@ -717,6 +840,7 @@ export class Game {
     this.hud.setMoney(this.money, d.total);
     this.hud.timeBonus(d.extraTime);
     this.hud.popup(`+${money(d.total)}`, at, 'fare');
+    this.checkChallenge();
     this.hud.hideCard();
     this.column.show(null);
     this.confetti.burst(d.ride.dest.pos);

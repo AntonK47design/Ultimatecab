@@ -1,0 +1,219 @@
+import { careerConfig as cc, MAX_LEVEL, type UpgradeId } from '../config/career';
+import { districts, districtById, type District, type DistrictId } from '../config/districts';
+import { Save } from './Save';
+
+export type ChallengeKind = 'deliveries' | 'money' | 'jump' | 'drift' | 'nearMiss' | 'districtMoney';
+
+export interface Challenge {
+  day: string;
+  kind: ChallengeKind;
+  target: number;
+  district?: DistrictId;
+  done: boolean;
+}
+
+interface CareerData {
+  bank: number;
+  earned: number;
+  district: DistrictId;
+  /** best money per round minute in each district */
+  bestRate: Partial<Record<DistrictId, number>>;
+  upgrades: Record<UpgradeId, number>;
+  paints: string[];
+  paint: string;
+  daily: { day: string; streak: number };
+  challenge: Challenge | null;
+}
+
+const fresh = (): CareerData => ({
+  bank: 0,
+  earned: 0,
+  district: 'midtown',
+  bestRate: {},
+  upgrades: { engine: 0, tires: 0, meter: 0 },
+  paints: ['classic'],
+  paint: 'classic',
+  daily: { day: '', streak: 0 },
+  challenge: null,
+});
+
+/** Local calendar day, e.g. "2026-12-09". */
+export function today(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function dayIndex(day: string) {
+  const [y, m, d] = day.split('-').map(Number);
+  return Math.round(Date.UTC(y, m - 1, d) / 86400000);
+}
+
+/**
+ * Career progress, saved in the 'progress' key (next to the tutorial flag):
+ * money banked from every round, stars per district (from the best money per minute),
+ * garage upgrades and paint jobs, the daily bonus streak and the daily task.
+ */
+export class Career {
+  private d: CareerData = fresh();
+
+  constructor() {
+    const raw = Save.get<Partial<CareerData>>('progress');
+    if (raw && typeof raw === 'object') {
+      const f = fresh();
+      this.d = { ...f, ...raw, upgrades: { ...f.upgrades, ...(raw.upgrades ?? {}) }, daily: { ...f.daily, ...(raw.daily ?? {}) } } as CareerData;
+      if (!Array.isArray(this.d.paints) || !this.d.paints.includes('classic')) this.d.paints = ['classic', ...(this.d.paints ?? [])];
+    }
+    if (!this.unlocked(this.district)) this.d.district = 'midtown';
+  }
+
+  private save() {
+    Save.write({ progress: { ...(Save.get<object>('progress') ?? {}), ...this.d } });
+  }
+
+  // ------------------------------------------------------------ bank
+  get bank() {
+    return this.d.bank;
+  }
+
+  addMoney(m: number) {
+    if (m <= 0) return;
+    this.d.bank += m;
+    this.d.earned += m;
+    this.save();
+  }
+
+  private spend(price: number) {
+    if (this.d.bank < price) return false;
+    this.d.bank -= price;
+    return true;
+  }
+
+  // ------------------------------------------------------------ districts
+  get district(): District {
+    return districtById(this.d.district);
+  }
+
+  setDistrict(id: DistrictId) {
+    if (!this.unlocked(districtById(id))) return false;
+    this.d.district = id;
+    this.save();
+    return true;
+  }
+
+  stars(d: District) {
+    const rate = this.d.bestRate[d.id] ?? 0;
+    return d.starGoals.filter((g) => rate >= g).length;
+  }
+
+  get totalStars() {
+    return districts.reduce((a, d) => a + this.stars(d), 0);
+  }
+
+  unlocked(d: District) {
+    return this.totalStars >= d.unlockStars;
+  }
+
+  /** Records a finished round; returns stars before/after and districts that just unlocked. */
+  recordRound(money: number, minutes: number, bankAmount = money) {
+    const d = this.district;
+    const starsBefore = this.stars(d);
+    const lockedBefore = districts.filter((x) => !this.unlocked(x));
+    const rate = money / Math.max(1, minutes);
+    if (rate > (this.d.bestRate[d.id] ?? 0)) this.d.bestRate[d.id] = Math.round(rate);
+    if (bankAmount > 0) this.addMoney(bankAmount);
+    else this.save();
+    return { starsBefore, starsAfter: this.stars(d), unlockedNow: lockedBefore.filter((x) => this.unlocked(x)) };
+  }
+
+  /** Money needed in a round of this length for the next star (null = all stars). */
+  nextGoal(minutes: number) {
+    const d = this.district;
+    const s = this.stars(d);
+    return s >= 3 ? null : d.starGoals[s] * minutes;
+  }
+
+  // ------------------------------------------------------------ garage
+  level(u: UpgradeId) {
+    return this.d.upgrades[u] ?? 0;
+  }
+
+  upgradePrice(u: UpgradeId) {
+    const l = this.level(u);
+    return l >= MAX_LEVEL ? null : cc.upgradePrices[l];
+  }
+
+  buyUpgrade(u: UpgradeId) {
+    const p = this.upgradePrice(u);
+    if (p === null || !this.spend(p)) return false;
+    this.d.upgrades[u]++;
+    this.save();
+    return true;
+  }
+
+  get paint() {
+    return cc.paints.find((p) => p.id === this.d.paint) ?? cc.paints[0];
+  }
+
+  owns(paint: string) {
+    return this.d.paints.includes(paint);
+  }
+
+  /** Buy (if needed) and select a paint job. */
+  choosePaint(id: string) {
+    const p = cc.paints.find((x) => x.id === id);
+    if (!p) return false;
+    if (!this.owns(id)) {
+      if (!this.spend(p.price)) return false;
+      this.d.paints.push(id);
+    }
+    this.d.paint = id;
+    this.save();
+    return true;
+  }
+
+  // ------------------------------------------------------------ daily bonus
+  /** Bonus waiting today (null if already claimed): amount and the streak day it belongs to. */
+  dailyAvailable() {
+    const t = today();
+    if (this.d.daily.day === t) return null;
+    const cont = this.d.daily.day && dayIndex(t) - dayIndex(this.d.daily.day) === 1;
+    const streak = cont ? this.d.daily.streak + 1 : 1;
+    return { streak, amount: cc.dailyBonus[Math.min(streak, cc.dailyBonus.length) - 1] };
+  }
+
+  claimDaily(double: boolean) {
+    const a = this.dailyAvailable();
+    if (!a) return 0;
+    this.d.daily = { day: today(), streak: a.streak };
+    const amount = a.amount * (double ? 2 : 1);
+    this.addMoney(amount);
+    return amount;
+  }
+
+  get streak() {
+    return this.d.daily.streak;
+  }
+
+  // ------------------------------------------------------------ daily task
+  get challenge(): Challenge {
+    const t = today();
+    if (this.d.challenge?.day === t) return this.d.challenge;
+    // deterministic per day; district tasks only in unlocked districts
+    const n = dayIndex(t);
+    const open = districts.filter((d) => this.unlocked(d));
+    const kinds: ChallengeKind[] = ['deliveries', 'money', 'jump', 'drift', 'nearMiss', 'districtMoney'];
+    const kind = kinds[n % kinds.length];
+    const dist = open[(n >> 1) % open.length];
+    const target = { deliveries: 5, money: 120, jump: 4, drift: 5, nearMiss: 5, districtMoney: Math.round(dist.starGoals[0] * 1.2) }[kind];
+    this.d.challenge = { day: t, kind, target, district: kind === 'districtMoney' ? dist.id : undefined, done: false };
+    this.save();
+    return this.d.challenge;
+  }
+
+  completeChallenge() {
+    const c = this.challenge;
+    if (c.done) return false;
+    c.done = true;
+    this.addMoney(cc.challengeReward);
+    return true;
+  }
+}

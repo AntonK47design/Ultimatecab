@@ -10,7 +10,8 @@
             "placementFallback": "continue",
             "placements": [
                 { "id": "continue" },
-                { "id": "double" }
+                { "id": "double" },
+                { "id": "daily" }
             ]
         }
     },
