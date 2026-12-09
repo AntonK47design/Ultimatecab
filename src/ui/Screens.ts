@@ -325,7 +325,7 @@ export class Screens {
               <button class="btn small" data-act="settings">${t('settings')}</button>
             </div>
             ${this.taskBlock('task-line')}
-            <div class="hint">${t('goal')}<br>${t(touch ? 'controlsHintTouch' : 'controlsHint')}<br>${t(touch ? 'driftHintTouch' : 'driftHint')}</div>
+            <div class="hint">${t('goal')}<br>${t(touch ? 'controlsHintTouch' : 'controlsHint')}<br>${touch ? '' : t('mouseHint') + '<br>'}${t(touch ? 'driftHintTouch' : 'driftHint')}</div>
             ${best > 0 ? `<div class="best">${t('best')} (${settings.roundMinutes} ${t('min')}): <b>${money(best)}</b></div>` : ''}
           </div>
           ${this.boardCard()}`;

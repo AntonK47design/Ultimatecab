@@ -146,6 +146,7 @@ export class Game {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.setClearColor(0x000000, 0);
     container.appendChild(this.renderer.domElement);
+    this.input.attachMouse(this.renderer.domElement);
 
     this.scene.fog = new THREE.Fog(palette.skyBottom, gameConfig.fogNear, gameConfig.fogFar);
     this.scene.add(new THREE.HemisphereLight(palette.skyTop, 0xb08f7a, 2.1));
@@ -583,6 +584,7 @@ export class Game {
   }
 
   private resume() {
+    this.input.reset();
     this.platform.message('level_resumed');
     this.state = 'playing';
     this.touch.setEnabled(true);
@@ -592,6 +594,10 @@ export class Game {
 
   private setPlatformPaused(p: boolean) {
     this.platformPaused = p;
+    // no input during ads / platform pause, and nothing stays held down afterwards
+    this.input.reset();
+    if (p) this.touch.setEnabled(false);
+    else if (this.state === 'playing') this.touch.setEnabled(true);
     AudioEngine.instance.setPaused('pause-platform', p);
     if (!p) this.lastTime = performance.now();
   }
@@ -801,6 +807,7 @@ export class Game {
 
   // ----------------------------------------------------------------- physics
   private physicsStep(dt: number) {
+    this.input.mouseEnabled = this.state === 'playing' && !this.platformPaused;
     const input = this.state === 'playing' ? this.input.state : this.state === 'ended' ? BRAKE_INPUT : NO_INPUT;
     this.taxi.step(dt, input);
     if (this.state === 'playing' && this.passengers?.ride?.wish === 'grandpa') {

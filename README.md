@@ -17,6 +17,18 @@ npm run preview    # Build lokal ansehen (mit ?debug für das Tuning-Panel)
 
 Am Handy testen: `npm run dev` zeigt eine Netzwerk-Adresse (`--host`); Handy im selben WLAN, Querformat.
 
+## Steuerung (Plattformregeln Playgama und YouTube Playables)
+
+Alle Eingaben laufen auf dieselben Aktionen (Gas, Bremse, Lenken, Hupe), `src/input/Input.ts`:
+
+- **Tastatur:** WASD oder Pfeiltasten über `KeyboardEvent.code` (gilt für jedes Tastaturlayout), Leertaste hupt, **P** pausiert. Esc ist nicht belegt. Pfeiltasten und Leertaste scrollen die Seite nicht.
+- **Maus** (Pflicht bei YouTube): linke Taste halten = Gas, rechte = Bremse/rückwärts, links oder rechts der Bildmitte zeigen = Lenken (nur bei gedrückter Taste). Kein Kontextmenü.
+- **Touch:** Multi-Touch-Knöpfe mit Daumen-Rutschen, Abstand zu Rand und Kamera-Aussparung, kein Zoom per Doppeltipp.
+- Der **Gerätetyp** der Plattform entscheidet, nicht die Bildschirmgröße: Handy und Tablet bekommen Touch-Knöpfe und Touch-Hinweise, der PC Tasten- und Maushinweise und keine Knöpfe.
+- **Hoch- und Querformat** werden beide unterstützt (keine feste Ausrichtung).
+- Bei Werbung, Plattform-Pause, Tab-Wechsel und Fokusverlust werden alle gedrückten Eingaben verworfen.
+- Vibration lässt sich in den Einstellungen abschalten.
+
 ## Struktur
 
 | Ordner | Inhalt |

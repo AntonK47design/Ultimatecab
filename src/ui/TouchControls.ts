@@ -1,3 +1,4 @@
+import { vibrate } from '../game/Settings';
 import { device } from '../platform/device';
 import type { Input, InputState } from '../input/Input';
 
@@ -106,13 +107,7 @@ export class TouchControls {
     };
     this.input.setTouch(s);
     for (const [id, el] of this.buttons) el.classList.toggle('pressed', active.has(id));
-    if (pressed && navigator.vibrate) {
-      try {
-        navigator.vibrate(8);
-      } catch {
-        /* ignore */
-      }
-    }
+    if (pressed) vibrate(8);
   }
 }
 

@@ -1,7 +1,6 @@
 /** All UI strings, English first, German second. */
 const strings = {
   en: {
-    rotate: 'Please rotate your phone',
     paused: 'Paused',
     resume: 'Resume',
     restart: 'Restart',
@@ -41,7 +40,8 @@ const strings = {
     again: 'Again',
     continueAd: 'Continue +20s',
     doubleAd: 'Double money',
-    controlsHint: 'W/↑ gas · S/↓ brake & reverse · A/D steer · Space horn',
+    controlsHint: 'W/↑ gas · S/↓ brake & reverse · A/D steer · Space horn · P pause',
+    mouseHint: 'Mouse: hold left button = gas, right = brake, point left/right of the middle to steer',
     driftHint: 'Drift: tap brake while steering at speed, keep the gas down',
     controlsHintTouch: 'Left: steer · Right: GAS and BRAKE (hold BRAKE to reverse)',
     driftHintTouch: 'Drift: steer, tap BRAKE, keep GAS down',
@@ -132,7 +132,6 @@ const strings = {
     done: 'Done',
   },
   de: {
-    rotate: 'Bitte Handy drehen',
     paused: 'Pause',
     resume: 'Weiter',
     restart: 'Neustart',
@@ -172,7 +171,8 @@ const strings = {
     again: 'Nochmal',
     continueAd: 'Weiterfahren +20s',
     doubleAd: 'Geld verdoppeln',
-    controlsHint: 'W/↑ Gas · S/↓ Bremse & Rückwärts · A/D Lenken · Leertaste Hupe',
+    controlsHint: 'W/↑ Gas · S/↓ Bremse & Rückwärts · A/D Lenken · Leertaste Hupe · P Pause',
+    mouseHint: 'Maus: linke Taste halten = Gas, rechte = Bremse, links/rechts der Mitte zeigen = Lenken',
     driftHint: 'Drift: bei Tempo lenken und Bremse antippen, Gas halten',
     controlsHintTouch: 'Links: Lenken · Rechts: GAS und BREMSE (BREMSE halten = rückwärts)',
     driftHintTouch: 'Drift: lenken, BREMSE antippen, GAS halten',
