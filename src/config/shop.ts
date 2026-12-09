@@ -2,9 +2,15 @@
  * In-app products (Bridge payments). Prices and titles live in each platform's dashboard under the
  * same ids; the shop only appears when the platform's catalog actually lists a product.
  */
-export const shopProducts = [
-  { id: 'remove_ads', kind: 'permanent' as const, coins: 0 },
-  { id: 'coins_small', kind: 'consumable' as const, coins: 2000 },
-  { id: 'coins_large', kind: 'consumable' as const, coins: 6000 },
-];
-export type ProductId = (typeof shopProducts)[number]['id'];
+export interface ShopProduct {
+  id: string;
+  kind: 'permanent' | 'consumable';
+  coins: number;
+}
+/**
+ * Off for now: the game sells nothing. To sell again, list products here, e.g.
+ * { id: 'remove_ads', kind: 'permanent', coins: 0 } or { id: 'coins_small', kind: 'consumable', coins: 2000 },
+ * add the same ids under "payments" in public/playgama-bridge-config.json and create them in each dashboard.
+ */
+export const shopProducts: ShopProduct[] = [];
+export type ProductId = string;

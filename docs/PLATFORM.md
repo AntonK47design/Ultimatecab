@@ -37,11 +37,8 @@ Leaderboards are listed in `public/playgama-bridge-config.json`.
 - On our own website (SDK mock) a 1.2 s fake "AD" break stands in for rewarded videos.
 
 ## In-app purchases
-- Products: `remove_ads` (permanent), `coins_small` ($2,000) and `coins_large` ($6,000). They are listed in the Bridge config and in `src/config/shop.ts`.
-- The shop appears in the garage only when the platform's catalog lists a product. Prices and titles come from the platform dashboard.
-- `remove_ads` turns off interstitials and banners. Rewarded videos stay, because the player chooses them.
-- Purchases still pending from a lost connection are granted and consumed on start.
-- **Not done yet:** the products are not created in the Playgama console. `replace_in_app_products` needs the owner's explicit yes.
+- Turned off: the game sells nothing, and the garage shows no shop.
+- The code stays (`src/game/Shop.ts`, `src/config/shop.ts`). To sell again, list products in `src/config/shop.ts`, add the same ids under `payments` in the Bridge config and create them in each platform's dashboard. `remove_ads` would turn off interstitials and banners; pending purchases are granted on start.
 
 ## Platform rules handled
 - **Language:** taken from `platform.language` (`de` → German, everything else → English). No `navigator.language`.

@@ -66,16 +66,5 @@
                 "qa_tool"
             ]
         }
-    },
-    "payments": [
-        {
-            "id": "remove_ads"
-        },
-        {
-            "id": "coins_small"
-        },
-        {
-            "id": "coins_large"
-        }
-    ]
+    }
 }
