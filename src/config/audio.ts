@@ -24,7 +24,7 @@ export const audioConfig = {
   ambiencePigeonDist: 45, // m: pigeons audible near parks and plazas
   ambienceConstructionDist: 55, // m: jackhammer / clanks near building sites and scaffolds
 
-  engineVolume: 0.55,
+  engineVolume: 0.4,
   backfireChance: 0.55,
   backfireRpmFraction: 0.62,
 
@@ -34,6 +34,8 @@ export const audioConfig = {
   suspensionVolume: 0.7,
   impactVolume: 0.9,
   hornVolume: 0.17,
+  voiceVolume: 0.75, // passenger lines
+  screamVolume: 0.35, // pedestrians jumping out of the way
 
   impactMinDeltaV: 0.9, // m/s velocity change before an impact is audible
   impactCooldown: 0.1,

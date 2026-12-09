@@ -1,5 +1,6 @@
 import { AudioEngine } from './AudioEngine';
 import { pick, samples, type SampleName } from './Samples';
+import { audioConfig as ac } from '../config/audio';
 
 export type VoiceLine = 'hail' | 'destination' | 'whee' | 'scream' | 'scold' | 'cheer' | 'ohno' | 'hurry' | 'thanks' | 'snore';
 
@@ -31,9 +32,10 @@ export class Voices {
     const name = pick(LINES[line]);
     // voice pitch 95..320 Hz → playback rate around the actor's own voice
     const rate = Math.min(1.32, Math.max(0.8, Math.sqrt(pitch / 150)));
-    const src = samples.play(name, { bus: 'voice', gain: line === 'snore' ? 0.45 : 0.75, rate });
+    const src = samples.play(name, { bus: 'voice', gain: line === 'snore' ? 0.45 : line === 'scream' ? ac.screamVolume : ac.voiceVolume, rate });
     if (!src) return;
     const dur = samples.duration(name) / rate;
+    if (line === 'scream') return; // short and quiet: no ducking
     this.busyUntil = now + dur;
     this.ae.duck(['music'], 0.45, dur + 0.2);
   }
