@@ -25,7 +25,7 @@ export const audioConfig = {
   ambienceConstructionDist: 55, // m: jackhammer / clanks near building sites and scaffolds
 
   engineVolume: 1.6,
-  backfireChance: 0.55,
+  backfireChance: 0, // backfire pops when lifting off (0 = off: sounded like shots)
   backfireRpmFraction: 0.62,
 
   tireVolume: 0.42,
