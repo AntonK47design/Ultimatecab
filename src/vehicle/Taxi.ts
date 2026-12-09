@@ -467,7 +467,7 @@ export class Taxi {
     // gentle self-stabilisation: big tilts get pulled back (rollovers stay rare)
     const tilt = Math.acos(clamp(up.y, -1, 1));
     if (tilt > cfg.antiFlipAngle * DEG && tilt < 2.2) {
-      const axis = this.v1.set(up.z, 0, -up.x); // up × worldUp
+      const axis = this.v1.set(-up.z, 0, up.x); // up × worldUp: turns the body back towards upright
       const len = axis.length();
       if (len > 1e-3) {
         const strength = (tilt - cfg.antiFlipAngle * DEG) * cfg.antiFlipGain * iy * 0.5 * dt * (grounded > 0 ? 1 : 0.3);
