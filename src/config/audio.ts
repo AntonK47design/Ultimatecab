@@ -24,7 +24,7 @@ export const audioConfig = {
   ambiencePigeonDist: 45, // m: pigeons audible near parks and plazas
   ambienceConstructionDist: 55, // m: jackhammer / clanks near building sites and scaffolds
 
-  engineVolume: 0.8,
+  engineVolume: 1.6,
   backfireChance: 0.55,
   backfireRpmFraction: 0.62,
 
