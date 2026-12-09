@@ -17,7 +17,7 @@ import { BODY_PIVOT_Y, WELL_TOP_Y, buildBlobShadow, buildTaxiMesh, type TaxiMesh
 const DEG = Math.PI / 180;
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
-interface Wheel {
+export interface Wheel {
   local: THREE.Vector3; // attach point in chassis space
   front: boolean;
   grounded: boolean;

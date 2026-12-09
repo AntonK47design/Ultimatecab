@@ -7,6 +7,7 @@ import { vehicleConfig } from '../config/vehicle';
 import { AudioEngine } from '../audio/AudioEngine';
 import { VehicleAudio } from '../audio/VehicleAudio';
 import { FollowCamera } from '../camera/FollowCamera';
+import { DriftEffects } from '../fx/DriftEffects';
 import { createDebugPanel, debugEnabled } from '../debug/DebugPanel';
 import { Input } from '../input/Input';
 import type { Platform } from '../platform/Platform';
@@ -31,6 +32,7 @@ export class Game {
   private cam: FollowCamera;
   private audio = new VehicleAudio();
   private overlay: Overlay;
+  private fx: DriftEffects;
   private speedo = new Speedometer();
   private chassisHandles: Set<number>;
 
@@ -74,6 +76,7 @@ export class Game {
     this.taxi = new Taxi(this.world, this.scene, gameConfig.spawn);
     this.chassisHandles = new Set(this.taxi.colliders.map((c) => c.handle));
     this.taxi.onLanding = (vy, air) => this.onLanding(vy, air);
+    this.fx = new DriftEffects(this.scene, this.taxi.wheels.length);
 
     this.cam = new FollowCamera(window.innerWidth / window.innerHeight, this.world);
     new TouchControls(this.input);
@@ -154,6 +157,7 @@ export class Game {
     this.taxi.render(alpha);
     this.track.sync();
     this.cam.update(frameDt, this.taxi);
+    this.fx.update(frameDt, this.taxi, this.cam.camera, this.renderer.domElement.height);
     this.updateAudio();
     AudioEngine.instance.updateListener(this.cam.camera);
     this.renderer.render(this.scene, this.cam.camera);
