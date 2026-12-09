@@ -16,10 +16,7 @@ export const vehicleConfig = {
 
   // --- wheels / suspension ---
   wheelRadius: 0.44, // oversized wheels (art direction)
-  wheelX: 0.86, // physics track (half)
-  /** Visual wheel offset (half track): wheels sit outside the narrow body so body roll never cuts a tyre. */
-  wheelVisualXFront: 1.12,
-  wheelVisualXRear: 1.06,
+  wheelX: 0.86,
   wheelZFront: -1.42,
   wheelZRear: 1.38,
   wheelAttachY: -0.08,

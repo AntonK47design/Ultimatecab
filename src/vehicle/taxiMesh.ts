@@ -5,25 +5,34 @@ import { palette } from '../config/palette';
 export interface TaxiMesh {
   root: THREE.Group; // follows the physics body
   bodyPivot: THREE.Group; // extra visual roll/pitch/heave (Karosserie)
+  body: THREE.Group; // body geometry inside the pivot
   wheelPivots: THREE.Group[]; // steer (y rotation), positioned per suspension
   wheelSpins: THREE.Group[]; // spin (x rotation)
 }
 
 /** Pivot height of the body sway (≈ wheel centre height), relative to the chassis origin. */
 export const BODY_PIVOT_Y = -0.36;
+/** Underside of the wheel-well roof in body space. Wheels are clamped below it. */
+export const WELL_TOP_Y = 0.16;
+/** Half length of each wheel-well opening (room for a 35° steered front wheel). */
+const WELL_HALF = 0.56;
 
 const mat = (color: number, emissive = 0) => new THREE.MeshLambertMaterial({ color, emissive, flatShading: true });
 
-const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-
-/** Convex faceted solid, symmetric in x: give the right-hand points (x ≥ 0) only. */
-function hull(rightSide: [number, number, number][], m: THREE.Material) {
-  const pts: THREE.Vector3[] = [];
-  for (const [x, y, z] of rightSide) {
-    pts.push(V(x, y, z));
-    if (x !== 0) pts.push(V(-x, y, z));
+/** Convex faceted solid. Points are given for x ≥ 0; with `mirror` they are mirrored to −x. */
+function hull(pts: [number, number, number][], m: THREE.Material, mirror = true) {
+  const v: THREE.Vector3[] = [];
+  for (const [x, y, z] of pts) {
+    v.push(new THREE.Vector3(x, y, z));
+    if (mirror && x !== 0) v.push(new THREE.Vector3(-x, y, z));
   }
-  return new THREE.Mesh(new ConvexGeometry(pts), m);
+  return new THREE.Mesh(new ConvexGeometry(v), m);
+}
+
+/** One side piece (x from xi to xo), mirrored to the other side as a second mesh. */
+function sidePair(pts: [number, number, number][], m: THREE.Material, parent: THREE.Object3D) {
+  parent.add(hull(pts, m, false));
+  parent.add(hull(pts.map(([x, y, z]) => [-x, y, z] as [number, number, number]), m, false));
 }
 
 function box(w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z = 0) {
@@ -33,16 +42,13 @@ function box(w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z
 }
 
 /**
- * Chunky faceted toy cab: narrow body on a wide stance, oversized wheels that sit
- * outside the body with their own mudguards. Because nothing of the body hangs
- * over the wheels, the strong visual body roll never cuts through a tyre.
+ * Classic boxy yellow-cab sedan in faceted low poly: long hood, upright cabin,
+ * roof sign, dark side stripe, chrome bumpers, oversized wheels in real wheel wells.
+ * The wells are cut out of the side panels, so when the body rolls and pitches
+ * the tyres tuck into the wells instead of cutting through the sheet metal.
  * Forward is −Z. Ground sits at y ≈ −0.8 relative to the chassis origin.
- *
- * Clearance budget: body half-width ≤ 0.6, max roll ≈ 12.6° around BODY_PIVOT_Y
- * shifts the lower body ≤ 0.11 sideways → 0.71; a front wheel at x = 1.12 steered
- * 35° reaches in to ≈ 0.73.
  */
-export function buildTaxiMesh(wheelLocal: THREE.Vector3[], wheelRadius: number, wheelVisualX: [number, number]): TaxiMesh {
+export function buildTaxiMesh(wheelLocal: THREE.Vector3[], wheelRadius: number): TaxiMesh {
   const root = new THREE.Group();
   const bodyPivot = new THREE.Group();
   bodyPivot.position.y = BODY_PIVOT_Y;
@@ -53,134 +59,111 @@ export function buildTaxiMesh(wheelLocal: THREE.Vector3[], wheelRadius: number, 
 
   const yellow = mat(palette.taxi);
   const dark = mat(palette.trim);
+  const well = mat(0x1d1b22);
   const glass = mat(0x2d3346);
   const chrome = mat(0xd9d4c7);
   const light = mat(0xfff6d8, 0x7a6d48);
   const tail = mat(0xff4a4a, 0x401010);
   const sign = mat(0xfff3c4, 0x4a3e14);
 
-  // lower hull: chamfered, sloped hood, flat deck
+  const zF = wheelLocal[0].z; // front axle
+  const zR = wheelLocal[2].z; // rear axle
+  const fA = zF - WELL_HALF; // front well, front edge
+  const fB = zF + WELL_HALF;
+  const rA = zR - WELL_HALF;
+  const rB = zR + WELL_HALF;
+  const XI = 0.5; // inner core half-width (wheels' inner faces sit outside it)
+  const XO = 0.93; // outer body half-width
+  const bot = -0.42;
+  const deck = 0.26;
+  const zFront = -2.24;
+  const zBack = 2.18;
+
+  // dark core: the inside of the wheel wells
+  body.add(hull([[XI, bot + 0.04, zFront + 0.1], [XI, bot + 0.04, zBack - 0.1], [XI, WELL_TOP_Y + 0.02, zFront + 0.15], [XI, WELL_TOP_Y + 0.02, zBack - 0.15]], well));
+
+  // side panels between and outside the wells, slanted edges = low-poly arches
+  const slope = 0.14;
+  const panel = (z0: number, z1: number, cut0: boolean, cut1: boolean) =>
+    sidePair(
+      [
+        [XI, bot, z0 + (cut0 ? slope : 0)],
+        [XO, bot, z0 + (cut0 ? slope : 0)],
+        [XI, bot, z1 - (cut1 ? slope : 0)],
+        [XO, bot, z1 - (cut1 ? slope : 0)],
+        [XI, WELL_TOP_Y, z0],
+        [XO, WELL_TOP_Y, z0],
+        [XI, WELL_TOP_Y, z1],
+        [XO, WELL_TOP_Y, z1],
+      ],
+      yellow,
+      body,
+    );
+  panel(zFront + 0.12, fA, false, true);
+  panel(fB, rA, true, true);
+  panel(rB, zBack - 0.1, true, false);
+
+  // upper body (deck slab above the wells): full width, chamfered, sloped hood front
   body.add(
     hull(
       [
-        [0.52, -0.44, -2.05],
-        [0.52, -0.44, 2.0],
-        [0.6, -0.18, -2.22],
-        [0.6, -0.18, 2.16],
-        [0.54, 0.08, -2.12], // hood front edge (lower = sloped hood)
-        [0.56, 0.2, -0.85],
-        [0.56, 0.2, 2.02],
+        [XO, WELL_TOP_Y, zFront + 0.12],
+        [XO, WELL_TOP_Y, zBack - 0.1],
+        [XO - 0.06, deck, zFront + 0.3],
+        [XO - 0.04, deck, zBack - 0.16],
+        [XO - 0.12, WELL_TOP_Y - 0.05, zFront],
+        [XO - 0.12, WELL_TOP_Y - 0.05, zBack],
       ],
       yellow,
     ),
   );
-  // dark belt stripe as a slightly larger thin hull
-  body.add(
-    hull(
-      [
-        [0.605, -0.22, -2.2],
-        [0.605, -0.22, 2.14],
-        [0.605, -0.14, -2.21],
-        [0.605, -0.14, 2.15],
-      ],
-      dark,
-    ),
-  );
-  // cabin glass (trapezoid), then roof slab and pillars in yellow
-  body.add(
-    hull(
-      [
-        [0.54, 0.19, -0.8],
-        [0.54, 0.19, 1.25],
-        [0.46, 0.56, -0.35],
-        [0.46, 0.56, 0.95],
-      ],
-      glass,
-    ),
-  );
-  body.add(
-    hull(
-      [
-        [0.5, 0.55, -0.42],
-        [0.5, 0.55, 1.0],
-        [0.46, 0.65, -0.36],
-        [0.46, 0.65, 0.95],
-      ],
-      yellow,
-    ),
-  );
-  const bPillar = hull(
-    [
-      [0.55, 0.19, 0.12],
-      [0.55, 0.19, 0.3],
-      [0.47, 0.56, 0.12],
-      [0.47, 0.56, 0.3],
-    ],
-    yellow,
-  );
-  body.add(bPillar);
+  // front and rear ends below the deck (grille / trunk face)
+  body.add(hull([[XO - 0.12, bot + 0.06, zFront], [XO - 0.12, WELL_TOP_Y - 0.05, zFront], [XO, bot, zFront + 0.12], [XO, WELL_TOP_Y, zFront + 0.12]], yellow));
+  body.add(hull([[XO - 0.12, bot + 0.06, zBack], [XO - 0.12, WELL_TOP_Y - 0.05, zBack], [XO, bot, zBack - 0.1], [XO, WELL_TOP_Y, zBack - 0.1]], yellow));
 
-  // bumpers (full width – they sit fore/aft of the wheels)
-  body.add(box(1.5, 0.16, 0.16, chrome, 0, -0.36, -2.28));
-  body.add(box(1.5, 0.16, 0.16, chrome, 0, -0.36, 2.24));
-  // lights
-  body.add(box(0.3, 0.14, 0.06, light, -0.36, -0.08, -2.2));
-  body.add(box(0.3, 0.14, 0.06, light, 0.36, -0.08, -2.2));
-  body.add(box(0.26, 0.12, 0.06, tail, -0.4, -0.06, 2.15));
-  body.add(box(0.26, 0.12, 0.06, tail, 0.4, -0.06, 2.15));
-  // roof sign: small trapezoid
-  body.add(
-    hull(
-      [
-        [0.32, 0.65, 0.0],
-        [0.32, 0.65, 0.34],
-        [0.28, 0.88, 0.04],
-        [0.28, 0.88, 0.3],
-      ],
-      sign,
-    ),
-  );
+  // side stripe (plain dark band, no checker pattern) on the middle panel and fenders
+  sidePair([[XO, -0.06, fB + 0.02], [XO + 0.015, -0.06, fB + 0.02], [XO, 0.02, fB], [XO + 0.015, 0.02, fB], [XO, -0.06, rA - 0.02], [XO + 0.015, -0.06, rA - 0.02], [XO, 0.02, rA], [XO + 0.015, 0.02, rA]], dark, body);
 
-  // wheels: 8-sided tyres, 5-sided hubs, mudguards that ride with the wheel
-  const tireGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.34, 8);
+  // cabin: glass trapezoid with yellow roof and B-pillar
+  body.add(hull([[0.8, deck, -0.78], [0.8, deck, 1.25], [0.68, 0.62, -0.3], [0.68, 0.62, 0.95]], glass));
+  body.add(hull([[0.72, 0.6, -0.36], [0.72, 0.6, 1.0], [0.66, 0.7, -0.28], [0.66, 0.7, 0.94]], yellow));
+  sidePair([[0.795, deck, 0.12], [0.815, deck, 0.12], [0.795, deck, 0.3], [0.815, deck, 0.3], [0.68, 0.61, 0.14], [0.7, 0.61, 0.14], [0.68, 0.61, 0.3], [0.7, 0.61, 0.3]], yellow, body);
+  // belt line under the windows
+  body.add(hull([[0.82, deck - 0.01, -0.8], [0.82, deck - 0.01, 1.27], [0.81, deck + 0.06, -0.76], [0.81, deck + 0.06, 1.24]], yellow));
+
+  // bumpers, grille, lights
+  body.add(box(1.92, 0.16, 0.16, chrome, 0, -0.34, zFront - 0.05));
+  body.add(box(1.92, 0.16, 0.16, chrome, 0, -0.34, zBack + 0.05));
+  body.add(box(0.8, 0.16, 0.05, dark, 0, -0.1, zFront - 0.01));
+  body.add(box(0.3, 0.15, 0.05, light, -0.6, -0.08, zFront - 0.01));
+  body.add(box(0.3, 0.15, 0.05, light, 0.6, -0.08, zFront - 0.01));
+  body.add(box(0.26, 0.13, 0.05, tail, -0.62, -0.06, zBack + 0.01));
+  body.add(box(0.26, 0.13, 0.05, tail, 0.62, -0.06, zBack + 0.01));
+  // roof sign
+  body.add(hull([[0.36, 0.7, 0.12], [0.36, 0.7, 0.44], [0.3, 0.94, 0.16], [0.3, 0.94, 0.4]], sign));
+
+  // wheels: 8-sided tyres, 5-sided hubs
+  const tireGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.32, 8);
   tireGeo.rotateZ(Math.PI / 2);
-  const hubGeo = new THREE.CylinderGeometry(wheelRadius * 0.48, wheelRadius * 0.48, 0.36, 5);
+  const hubGeo = new THREE.CylinderGeometry(wheelRadius * 0.48, wheelRadius * 0.48, 0.34, 5);
   hubGeo.rotateZ(Math.PI / 2);
   const tireMat = mat(palette.tire);
   const hubMat = mat(0xb8b2a6);
   const wheelPivots: THREE.Group[] = [];
   const wheelSpins: THREE.Group[] = [];
-  wheelLocal.forEach((p, i) => {
-    const front = i < 2;
+  for (const p of wheelLocal) {
     const pivot = new THREE.Group();
-    pivot.position.set(Math.sign(p.x) * wheelVisualX[front ? 0 : 1], p.y, p.z);
+    pivot.position.copy(p);
     const spin = new THREE.Group();
     spin.add(new THREE.Mesh(tireGeo, tireMat));
     spin.add(new THREE.Mesh(hubGeo, hubMat));
     pivot.add(spin);
-    pivot.add(buildMudguard(wheelRadius, yellow));
     root.add(pivot);
     wheelPivots.push(pivot);
     wheelSpins.push(spin);
-  });
+  }
 
-  return { root, bodyPivot, wheelPivots, wheelSpins };
-}
-
-/** Three flat segments arching over the tyre (does not spin, steers with the wheel). */
-function buildMudguard(r: number, m: THREE.Material) {
-  const g = new THREE.Group();
-  const rr = r + 0.1;
-  const seg = (angle: number, len: number) => {
-    const s = box(0.4, 0.06, len, m);
-    s.position.set(0, Math.cos(angle) * rr, -Math.sin(angle) * rr);
-    s.rotation.x = -angle;
-    g.add(s);
-  };
-  seg(0, 0.42);
-  seg(0.75, 0.4);
-  seg(-0.75, 0.4);
-  return g;
+  return { root, bodyPivot, body, wheelPivots, wheelSpins };
 }
 
 /** Soft round blob shadow (no shadow maps). */

@@ -12,7 +12,7 @@ import {
 } from '../world/physics';
 import { Gearbox } from './Gearbox';
 import { Spring } from './Spring';
-import { BODY_PIVOT_Y, buildBlobShadow, buildTaxiMesh, type TaxiMesh } from './taxiMesh';
+import { BODY_PIVOT_Y, WELL_TOP_Y, buildBlobShadow, buildTaxiMesh, type TaxiMesh } from './taxiMesh';
 
 const DEG = Math.PI / 180;
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -105,8 +105,8 @@ export class Taxi {
 
     const chassisParts: [number, number, number, number, number, number][] = [
       // hx, hy, hz, x, y, z
-      [1.12, 0.32, 2.25, 0, -0.12, 0], // includes the wide-set wheels
-      [0.55, 0.24, 0.75, 0, 0.44, 0.3],
+      [0.95, 0.32, 2.25, 0, -0.12, 0],
+      [0.78, 0.24, 1.0, 0, 0.5, 0.2],
     ];
     for (const [hx, hy, hz, x, y, z] of chassisParts) {
       const cd = RAPIER.ColliderDesc.cuboid(hx, hy, hz)
@@ -144,9 +144,9 @@ export class Taxi {
       longSpeed: 0,
     }));
 
-    this.mesh = buildTaxiMesh(locals, cfg.wheelRadius, [cfg.wheelVisualXFront, cfg.wheelVisualXRear]);
+    this.mesh = buildTaxiMesh(locals, cfg.wheelRadius);
     scene.add(this.mesh.root);
-    this.shadow = buildBlobShadow(3.0, 5.4);
+    this.shadow = buildBlobShadow(2.7, 5.3);
     scene.add(this.shadow);
     this.snapshot();
     this.snapshot();
@@ -187,6 +187,7 @@ export class Taxi {
   private v3 = new THREE.Vector3();
   private com = new THREE.Vector3();
   private angVel = new THREE.Vector3();
+  private wellProbe = new THREE.Vector3();
   private ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
 
   /** Apply all forces for one fixed physics step (call before world.step). */
@@ -519,12 +520,25 @@ export class Taxi {
     m.bodyPivot.rotation.set(this.pitch.x, 0, this.roll.x);
     m.bodyPivot.position.y = BODY_PIVOT_Y + this.heave.x;
 
+    // Wheels follow the suspension but never rise above their wheel well,
+    // so strong body roll/pitch tucks the tyre into the well instead of cutting the panel.
+    m.bodyPivot.updateMatrix();
+    m.body.updateMatrix();
     this.wheels.forEach((w, i) => {
       const len = cfg.suspensionRestLength - w.compression;
       const p = m.wheelPivots[i];
       const target = w.local.y - len;
+      let wellTop = Infinity;
+      for (const dx of [-0.16, 0.16]) {
+        for (const dz of [-0.3, 0, 0.3]) {
+          this.wellProbe.set(w.local.x + dx, WELL_TOP_Y, w.local.z + dz).applyMatrix4(m.body.matrix).applyMatrix4(m.bodyPivot.matrix);
+          wellTop = Math.min(wellTop, this.wellProbe.y);
+        }
+      }
+      const maxY = wellTop - cfg.wheelRadius - 0.02;
       // ease extension in the air so wheels don't snap
-      p.position.y = w.grounded ? target : p.position.y + (target - p.position.y) * 0.2;
+      const y = w.grounded ? target : p.position.y + (target - p.position.y) * 0.2;
+      p.position.y = Math.min(y, maxY);
       p.rotation.y = w.front ? -this.steerAngle : 0;
       m.wheelSpins[i].rotation.x = w.spin;
     });
