@@ -15,6 +15,18 @@ Every district now has its own road surface, rule, passengers, difficulty and so
 - New CC0 sounds: `gulls.mp3`, `shiphorn.mp3`, `amb_birds.mp3` (see `public/sfx/CREDITS.md`).
 - District names are localised (`nameDe`, `dname()`).
 
+## Look per district
+Each district has its own style (`theme` in `districts.ts`), built in `src/world/DistrictDress.ts` (lamps, centre crossing, plazas, roofs, harbour waterfront, ground textures) and `src/world/CityDecor.ts` (facades, shop names, screens):
+
+| District | Streets | Centre crossing | Extras |
+|---|---|---|---|
+| Midtown | billboards, fire escapes | Times-Square-style screens | art-deco tower |
+| Brownstones | rowhouses in mixed colours, stoops with railings and door lamps, bay windows, flower boxes, cornices, chimneys, autumn trees, cast-iron lamps, cobble texture | string lights and bunting, café tables, cinema marquees | fountains on the plazas |
+| Harbor | warehouses with roll-up doors, hazard posts, sawtooth roofs, painted signs, sodium lamps, concrete slabs | party lights, neon signs, flags | quay with water, moored container ship, quay cranes, tug, sailboats, lighthouse with a turning beam, gulls; anchor sculptures |
+| Financial District | glass towers (shiny curtain walls), stone pilasters, lobby canopies with flags, helipads and spires with red lights, steel lamps | stock tickers and market screens | stock exchange with columns (drive up the steps), golden globes on the plazas |
+
+Shop names, blade signs, screen ads and ticker texts are fictional and themed per district.
+
 ## Next
 - Phase 2: obstacles per district (traffic lights and jams, speed bumps and double-parked vans, harbour basin, cranes and container jumps, dead ends, tunnels with reverb, garage shortcuts).
 - Phase 3: Park district, Bridge & Island district (wind, toll gates), rival taxis.

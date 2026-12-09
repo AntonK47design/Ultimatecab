@@ -33,12 +33,15 @@ export interface DistrictSound {
   musicRate: number;
   musicTone: number;
 }
-export type Landmark = 'artDeco' | 'bridgeTower' | 'stadium' | 'gantry';
+export type Landmark = 'artDeco' | 'bridgeTower' | 'stadium' | 'gantry' | 'exchange';
+/** visual style: facades, lamps, centre crossing, ground (see world/DistrictDress.ts, world/CityDecor.ts) */
+export type Theme = 'midtown' | 'brownstone' | 'harbor' | 'finance';
 
 export interface District {
   id: DistrictId;
   name: string;
   nameDe: string;
+  theme: Theme;
   /** road surface between the blocks (grip in physics.ts) and its colour */
   road: Surface;
   roadColor: number;
@@ -69,6 +72,13 @@ export interface District {
   timesSquare: boolean;
   /** elevated train on this avenue (road index), -1 = none */
   elevatedAvenue: number;
+  /** glass towers: their colours (drawn with a shiny curtain-wall texture) and share of buildings */
+  glassColors: number[];
+  glassShare: number;
+  /** buildings at the centre crossing are at least this tall (m) */
+  centreMinHeight: number;
+  /** foliage colours of the street trees */
+  treeColors: number[];
   /** street trees along the curbs (0..1) */
   streetTrees: number;
   /** water tanks on low roofs (0..1) */
@@ -104,6 +114,7 @@ export const districts: District[] = [
     id: 'midtown',
     name: 'Midtown',
     nameDe: 'Midtown',
+    theme: 'midtown',
     road: 'asphalt',
     roadColor: 0x3b3842,
     wishes: { none: 2, rush: 3, cake: 0.6, party: 1, tourist: 1, grandpa: 0.6 },
@@ -125,6 +136,10 @@ export const districts: District[] = [
     landmark: 'artDeco',
     timesSquare: true,
     elevatedAvenue: -1,
+    glassColors: [],
+    glassShare: 0,
+    centreMinHeight: 26,
+    treeColors: [0x5a9e4c, 0x6aae58],
     streetTrees: 0.08,
     waterTanks: 0.15,
     shopSignChance: 0.75,
@@ -143,6 +158,7 @@ export const districts: District[] = [
     id: 'brooklyn',
     name: 'Brownstones',
     nameDe: 'Brownstones',
+    theme: 'brownstone',
     road: 'cobble',
     roadColor: 0x5e5651,
     wishes: { none: 1, rush: 0.3, cake: 3, party: 0.5, tourist: 1, grandpa: 3 },
@@ -164,10 +180,14 @@ export const districts: District[] = [
     landmark: 'bridgeTower',
     timesSquare: false,
     elevatedAvenue: -1,
-    streetTrees: 0.5,
+    glassColors: [],
+    glassShare: 0,
+    centreMinHeight: 11,
+    treeColors: [0xd9822b, 0xc0452f, 0xe0b13a, 0x6aae58, 0xb8562c],
+    streetTrees: 0.4,
     waterTanks: 0.45,
     shopSignChance: 0.6,
-    fireEscapeChance: 0.25,
+    fireEscapeChance: 0.1,
     scaffoldChance: 0.08,
     parkedCarChance: 0.6,
     trafficFactor: 0.85,
@@ -182,6 +202,7 @@ export const districts: District[] = [
     id: 'docks',
     name: 'Harbor',
     nameDe: 'Hafen',
+    theme: 'harbor',
     road: 'gravel',
     roadColor: 0x8f8574,
     wishes: { none: 1, rush: 0.5, cake: 0.4, party: 4, tourist: 0.5, grandpa: 0.4 },
@@ -203,6 +224,10 @@ export const districts: District[] = [
     landmark: 'gantry',
     timesSquare: false,
     elevatedAvenue: -1,
+    glassColors: [],
+    glassShare: 0,
+    centreMinHeight: 11,
+    treeColors: [0x5a9e4c],
     streetTrees: 0,
     waterTanks: 0.1,
     shopSignChance: 0.35,
@@ -221,6 +246,7 @@ export const districts: District[] = [
     id: 'bronx',
     name: 'Financial District',
     nameDe: 'Finanzviertel',
+    theme: 'finance',
     road: 'asphalt',
     roadColor: 0x34333b,
     wishes: { none: 1, rush: 4, cake: 0.3, party: 0.3, tourist: 0.5, grandpa: 0.3 },
@@ -238,10 +264,14 @@ export const districts: District[] = [
     plazaBlocks: [[2, 7], [6, 1], [7, 4]],
     constructionBlocks: [[1, 1], [4, 8], [8, 2]],
     yardBlocks: [],
-    landmarkBlock: [6, 6],
-    landmark: 'artDeco',
+    landmarkBlock: [5, 4],
+    landmark: 'exchange',
     timesSquare: false,
     elevatedAvenue: 4,
+    glassColors: [0x6f9cc2, 0x5a8fa8, 0x86a9c9, 0x4f7f99, 0x8fb5c4],
+    glassShare: 0.5,
+    centreMinHeight: 34,
+    treeColors: [0x4f9a48, 0x5fae52],
     streetTrees: 0.04,
     waterTanks: 0.05,
     shopSignChance: 0.4,

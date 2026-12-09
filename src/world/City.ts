@@ -7,6 +7,7 @@ import { palette } from '../config/palette';
 import { Merger, rng } from './Merger';
 import { ParkedCars } from './ParkedCars';
 import { CityDecor } from './CityDecor';
+import { DistrictDress } from './DistrictDress';
 import { decorConfig } from '../config/decor';
 import { dname } from '../ui/i18n';
 import { GROUP_STATIC, tagCollider, type ImpactMaterial, type Surface } from './physics';
@@ -51,6 +52,11 @@ export class City {
   readonly landmarkPos: THREE.Vector3;
   private staticM = new Merger('none', cfg.chunkSize);
   private buildingM = new Merger('facade', cfg.chunkSize);
+  /** shiny curtain-wall towers (Financial District) */
+  private glassM = new Merger('facade', cfg.chunkSize);
+  /** unlit glowing parts: bulbs, lamps, aircraft lights */
+  private glowM = new Merger('none', cfg.chunkSize);
+  private dress: DistrictDress;
 
   constructor(
     private world: RAPIER.World,
@@ -64,7 +70,23 @@ export class City {
     this.props = new Props(world, scene);
     this.cars = new ParkedCars(world, scene);
     this.half = (cfg.blocks / 2) * P + cfg.roadWidth / 2;
-    this.decor = new CityDecor(rng(d.seed + 101), (w, h, d, x, y, z, rotY) => this.boxCollider(w, h, d, x, y, z, 'metal', undefined, rotY), this.staticM);
+    this.decor = new CityDecor(rng(d.seed + 101), (w, h, d, x, y, z, rotY) => this.boxCollider(w, h, d, x, y, z, 'metal', undefined, rotY), this.staticM, d.theme, this.buildingM, this.glowM);
+    this.dress = new DistrictDress({
+      district: d,
+      scene,
+      staticM: this.staticM,
+      glowM: this.glowM,
+      rand: rng(d.seed + 202),
+      box: (w, h, dd, x, y, z, mat, rotY) => this.boxCollider(w, h, dd, x, y, z, mat, undefined, rotY),
+      cyl: (hh, r, x, y, z, mat) => {
+        const c = this.world.createCollider(RAPIER.ColliderDesc.cylinder(hh, r).setCollisionGroups(GROUP_STATIC), this.staticBody(x, y, z));
+        tagCollider(c, { material: mat });
+      },
+      piece: (w, h, dd, x, y, z, color, yaw, pitch, roll) => this.piece(w, h, dd, x, y, z, color, yaw, pitch, roll),
+      half: this.half,
+      ring: this.half + 2,
+    });
+    this.decor.extraUpdate = (dt) => this.dress.update(dt);
     const [ti, tj] = decorConfig.timesSquare;
     this.timesSquare = new THREE.Vector3(this.roadCoord(ti), 0, this.roadCoord(tj));
     this.landmarkPos = new THREE.Vector3(this.blockCenter(d.landmarkBlock[0]), 0, this.blockCenter(d.landmarkBlock[1]));
@@ -78,7 +100,7 @@ export class City {
       for (const b of d.parkBlocks) c.add(bc(b));
       this.sights.push({ pos: c.divideScalar(d.parkBlocks.length), radius: d.parkBlocks.length > 1 ? R * 1.6 : R });
     }
-    if (d.timesSquare) this.sights.push({ pos: this.timesSquare.clone(), radius: rules.touristRadiusRoad });
+    this.sights.push({ pos: this.timesSquare.clone(), radius: rules.touristRadiusRoad });
   }
 
   /** Road centre-line coordinate k (0..blocks). */
@@ -140,20 +162,23 @@ export class City {
     const cx = (x0 + x1) / 2;
     const cz = (z0 + z1) / 2;
     const y0 = cfg.sidewalkHeight;
-    this.buildingM.box(w, h, d, cx, y0 + h / 2, cz, color);
+    const glass = color === palette.glass || this.district.glassColors.includes(color);
+    const body = glass && this.district.glassColors.length ? this.glassM : this.buildingM;
+    body.box(w, h, d, cx, y0 + h / 2, cz, color);
     // roof rim + optional setback tier for a skyline silhouette
     const roof = new THREE.Color(color).multiplyScalar(0.8);
     this.staticM.box(w + 0.3, 0.5, d + 0.3, cx, y0 + h + 0.1, cz, roof);
     if (h > 22 && this.rand() < 0.6) {
       const s = 0.55 + this.rand() * 0.2;
       const th = 4 + this.rand() * 10;
-      this.buildingM.box(w * s, th, d * s, cx, y0 + h + th / 2, cz, color);
+      body.box(w * s, th, d * s, cx, y0 + h + th / 2, cz, color);
       this.staticM.box(w * s + 0.3, 0.4, d * s + 0.3, cx, y0 + h + th + 0.1, cz, roof);
-    }
+      this.dress.roof(cx, cz, w * s, d * s, y0 + h + th + 0.3, h + th, color);
+    } else this.dress.roof(cx, cz, w, d, y0 + h + 0.35, h, color);
     // wooden water tank on low roofs (NY rooftop classic)
     if (h < 26 && w > 7 && d > 7 && this.rand() < this.district.waterTanks) this.waterTank(cx + (this.rand() - 0.5) * w * 0.4, y0 + h + 0.35, cz + (this.rand() - 0.5) * d * 0.4);
     // ground-floor awning in a muted accent on some shops
-    if (h < 26 && this.rand() < 0.5) {
+    if (h < 26 && this.district.theme !== 'brownstone' && this.rand() < 0.5) {
       const side = this.rand() < 0.5 ? -1 : 1;
       this.staticM.box(w * 0.7, 0.15, 1.2, cx, y0 + 3.4, cz + side * (d / 2 + 0.6), this.rand() < 0.5 ? 0x9c5a6a : 0x4f7a78);
     }
@@ -161,7 +186,6 @@ export class City {
 
     // facades on the block perimeter face a street: dress them up
     const edge = cfg.blockSize / 2 - cfg.sidewalkWidth - 0.05;
-    const glass = color === palette.glass;
     const ts = this.lot.ts ? { x: this.timesSquare.x, z: this.timesSquare.z } : null;
     if (x1 >= this.lot.cx + edge) this.decor.facade({ n: [1, 0], c: x1, t0: z0, t1: z1, y0, h, glass }, ts);
     if (x0 <= this.lot.cx - edge) this.decor.facade({ n: [-1, 0], c: x0, t0: z0, t1: z1, y0, h, glass }, ts);
@@ -170,7 +194,9 @@ export class City {
   }
 
   private pickBuildingColor() {
-    const cs = this.district.colors;
+    const D = this.district;
+    if (D.glassColors.length && this.rand() < D.glassShare) return D.glassColors[Math.floor(this.rand() * D.glassColors.length)];
+    const cs = D.colors;
     let r = this.rand() * cs.reduce((a, [, w]) => a + w, 0);
     for (const [c, w] of cs) if ((r -= w) <= 0) return c;
     return cs[0][0];
@@ -195,9 +221,7 @@ export class City {
     // ground (the district's road surface) – covers city plus backdrop ring
     const G = half * 2 + 120;
     const flat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-    const ground = new Merger();
-    ground.box(G, 1, G, 0, -0.5, 0, this.district.roadColor);
-    this.scene.add(ground.build(flat)!);
+    this.scene.add(this.dress.ground(G));
     this.boxCollider(G, 1, G, 0, -0.5, 0, 'concrete', this.district.road);
 
     // road markings: dashed centre lines and crosswalks
@@ -283,6 +307,7 @@ export class City {
     for (let t = -half - 20; t < half + 20; t += 14 + this.rand() * 8) {
       const w = 12 + this.rand() * 6;
       for (const [x, z, ww, dd] of [[t, -ring - 9, w, 18], [t, ring + 9, w, 18], [-ring - 9, t, 18, w], [ring + 9, t, 18, w]]) {
+        if (this.district.theme === 'harbor' && z > ring) continue; // the quay and the water
         const [rh0, rh1] = this.district.ringHeight;
         const h = rh0 + this.rand() * (rh1 - rh0);
         this.buildingM.box(ww, h, dd, x, h / 2, z, this.pickBuildingColor());
@@ -292,6 +317,8 @@ export class City {
       this.boxCollider(w, 30, d, x, 15, z, 'concrete');
     }
 
+    this.dress.centre();
+    this.dress.waterfront();
     if (this.district.elevatedAvenue >= 0) this.buildElevated(this.roadCoord(this.district.elevatedAvenue));
 
     // tunnel gates to the other districts at the ends of the middle avenue / street (north, east, west)
@@ -305,6 +332,8 @@ export class City {
     this.scene.add(this.staticM.buildChunks(flat));
     const facade = new THREE.MeshLambertMaterial({ vertexColors: true, map: windowTexture() });
     this.scene.add(this.buildingM.buildChunks(facade));
+    this.scene.add(this.glassM.buildChunks(new THREE.MeshPhongMaterial({ vertexColors: true, map: glassTexture(), specular: 0x8899aa, shininess: 70 })));
+    this.scene.add(this.glowM.buildChunks(new THREE.MeshBasicMaterial({ vertexColors: true })));
     this.cars.finish();
   }
 
@@ -312,14 +341,14 @@ export class City {
     const inner = cfg.blockSize / 2 - cfg.sidewalkWidth;
     const gap = 0.4;
     const pattern = this.rand();
-    const ts = this.district.timesSquare && Math.abs(cx - this.timesSquare.x) < P && Math.abs(cz - this.timesSquare.z) < P;
+    const ts = Math.abs(cx - this.timesSquare.x) < P && Math.abs(cz - this.timesSquare.z) < P;
     this.lot = { cx, cz, ts };
     // skyscraper core: taller towards the middle of the district
     const D = this.district;
     const centre = Math.max(0, 1 - Math.hypot(cx, cz) / (this.half * 0.95));
     const H = () =>
       Math.max(
-        ts ? decorConfig.timesSquareMinHeight : 0,
+        ts ? D.centreMinHeight : 0,
         D.minHeight + Math.pow(this.rand(), 1.4) * (D.maxHeight - D.minHeight) + centre * centre * D.centreBoost * (0.4 + this.rand() * 0.6),
       );
     const x0 = cx - inner;
@@ -352,6 +381,8 @@ export class City {
         return this.buildStadium(cx, cz);
       case 'gantry':
         return this.buildGantry(cx, cz);
+      case 'exchange':
+        return this.buildExchange(cx, cz);
     }
   }
 
@@ -486,6 +517,10 @@ export class City {
     this.ramp(cx - 6, cz + 6, y, 6, 7, 1.4, 0, palette.buildingLight);
     this.ramp(cx + 6, cz - 6, y, 6, 7, 1.4, Math.PI, palette.buildingLight);
     this.ramp(cx + 7, cz + 7, y, 5, 4, 0.8, Math.PI / 2, palette.concrete);
+    if (this.dress.plazaPiece(cx, cz)) {
+      for (let k = 0; k < 6; k++) this.props.cone(cx - 10 + k * 1.2, cz - 12, y);
+      return;
+    }
     // central planter
     this.staticM.add(new THREE.CylinderGeometry(2, 2.2, 0.6, 8), palette.concrete, new THREE.Matrix4().makeTranslation(cx, y + 0.3, cz));
     this.staticM.add(new THREE.ConeGeometry(1.6, 2.6, 6), 0x4f9a48, new THREE.Matrix4().makeTranslation(cx, y + 1.9, cz));
@@ -653,7 +688,8 @@ export class City {
         const z = cz + oz * edge + (ox !== 0 ? along : 0);
         const s = 0.85 + this.rand() * 0.35;
         this.staticM.add(new THREE.CylinderGeometry(0.16 * s, 0.22 * s, 2.6 * s, 5), 0x6e5038, new THREE.Matrix4().makeTranslation(x, y + 1.3 * s, z));
-        this.staticM.add(new THREE.IcosahedronGeometry(1.7 * s, 0), this.rand() < 0.5 ? 0x5a9e4c : 0x6aae58, new THREE.Matrix4().makeTranslation(x, y + 3.6 * s, z));
+        const leaves = this.district.treeColors;
+        this.staticM.add(new THREE.IcosahedronGeometry(1.7 * s, 0), leaves[Math.floor(this.rand() * leaves.length)], new THREE.Matrix4().makeTranslation(x, y + 3.6 * s, z));
         const col = this.world.createCollider(RAPIER.ColliderDesc.cylinder(1.3 * s, 0.25).setCollisionGroups(GROUP_STATIC), this.staticBody(x, y + 1.3 * s, z));
         tagCollider(col, { material: 'wood' });
       }
@@ -778,6 +814,78 @@ export class City {
     this.container(cx, y, cz + 10.5, 0);
   }
 
+  /**
+   * Financial District: a classical exchange hall facing the avenue (columns, pediment, a gold frieze sign;
+   * the steps are a ramp, so you can drive up into the colonnade) with a glass tower behind it (fictional).
+   */
+  private buildExchange(cx: number, cz: number) {
+    const y = cfg.sidewalkHeight;
+    const inner = cfg.blockSize / 2 - cfg.sidewalkWidth;
+    this.lot = { cx, cz, ts: false };
+    this.building(cx + 3, cx + inner, cz - inner, cz + inner, 52, this.district.glassColors[0] ?? palette.glass);
+    const stone = 0xe9e3d6;
+    const shade = 0xcfc6b4;
+    const x0 = cx - inner; // front (west)
+    const D = 26; // width along z
+    const H = 11; // column height
+    const base = 1.2;
+    // steps (visual) + wedge collider
+    for (let k = 0; k < 3; k++) this.staticM.box(1.2, base * (k + 1) / 3, D + 2, x0 + 3 * 1.2 - (k + 0.5) * 1.2, y + (base * (k + 1)) / 6, cz, shade);
+    {
+      const pts = [[0, 0, -D / 2 - 1], [0, 0, D / 2 + 1], [3.6, 0, -D / 2 - 1], [3.6, 0, D / 2 + 1], [3.6, base, -D / 2 - 1], [3.6, base, D / 2 + 1]];
+      const flatPts = new Float32Array(pts.flat());
+      const c = this.world.createCollider(RAPIER.ColliderDesc.convexHull(flatPts)!.setCollisionGroups(GROUP_STATIC).setFriction(0.7), this.staticBody(x0, y, cz));
+      tagCollider(c, { material: 'concrete', surface: 'asphalt' });
+    }
+    const px0 = x0 + 3.6;
+    const px1 = cx + 3;
+    this.staticM.box(px1 - px0, base, D + 2, (px0 + px1) / 2, y + base / 2, cz, stone);
+    this.boxCollider(px1 - px0, base, D + 2, (px0 + px1) / 2, y + base / 2, cz, 'concrete', 'asphalt');
+    // inner hall
+    const hx0 = px0 + 4.5;
+    this.buildingM.box(px1 - hx0, H, D - 2, (hx0 + px1) / 2, y + base + H / 2, cz, stone);
+    this.boxCollider(px1 - hx0, H, D - 2, (hx0 + px1) / 2, y + base + H / 2, cz, 'concrete');
+    // columns
+    for (let k = 0; k < 8; k++) {
+      const z = cz - D / 2 + 1.4 + (k * (D - 2.8)) / 7;
+      const x = px0 + 1.4;
+      this.staticM.add(new THREE.CylinderGeometry(0.62, 0.72, H - 1, 10), stone, new THREE.Matrix4().makeTranslation(x, y + base + (H - 1) / 2 + 0.3, z));
+      this.staticM.box(1.7, 0.4, 1.7, x, y + base + 0.2, z, shade);
+      this.staticM.box(1.8, 0.5, 1.8, x, y + base + H - 0.45, z, shade);
+      const c = this.world.createCollider(RAPIER.ColliderDesc.cylinder(H / 2, 0.7).setCollisionGroups(GROUP_STATIC), this.staticBody(x, y + base + H / 2, z));
+      tagCollider(c, { material: 'concrete' });
+    }
+    // entablature, frieze sign, pediment
+    const top = y + base + H;
+    this.staticM.box(px1 - px0 + 0.6, 2.2, D + 1, (px0 + px1) / 2 - 0.3, top + 1.1, cz, stone);
+    this.staticM.box(px1 - px0 + 1, 0.4, D + 1.6, (px0 + px1) / 2 - 0.3, top + 2.4, cz, shade);
+    const ped = new ConvexGeometry([
+      [0, 0, -D / 2 - 0.8], [0, 0, D / 2 + 0.8], [0, 4.6, 0], [px1 - px0, 0, -D / 2 - 0.8], [px1 - px0, 0, D / 2 + 0.8], [px1 - px0, 4.6, 0],
+    ].map(([a, b, c]) => new THREE.Vector3(a, b, c)));
+    this.staticM.add(ped, stone, new THREE.Matrix4().makeTranslation(px0 - 0.8, top + 2.6, cz));
+    const c = document.createElement('canvas');
+    c.width = 1024;
+    c.height = 96;
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#e9e3d6';
+    g.fillRect(0, 0, 1024, 96);
+    g.fillStyle = '#b08a3e';
+    g.font = '900 64px Nunito, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('STOCK  EXCHANGE', 512, 52);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(D - 2, 1.8), new THREE.MeshLambertMaterial({ map: tex }));
+    sign.position.set(px0 - 0.32, top + 1.1, cz);
+    sign.rotation.y = -Math.PI / 2;
+    this.scene.add(sign);
+    // flag on the roof
+    this.staticM.box(0.15, 8, 0.15, cx - 1, top + 2.6 + 4, cz, 0xc9cfd6);
+    this.staticM.box(0.06, 2.4, 3.6, cx - 1, top + 9.2, cz + 1.85, 0x1f3a8a);
+    this.staticM.box(0.07, 0.8, 3.6, cx - 1, top + 9.2, cz + 1.85, 0xd9b25a);
+  }
+
   private addSpawnPoints(i: number, j: number, cx: number, cz: number) {
     const edge = cfg.blockSize / 2 - 1.4;
     const sides: [number, number][] = [
@@ -811,6 +919,7 @@ export class City {
     const y = cfg.sidewalkHeight;
     if (this.rand() < 0.5) this.props.hydrant(cx + edge, cz + (this.rand() - 0.5) * 20, y);
     if (!isPark && this.rand() < 0.4) this.props.trashCan(cx - (this.rand() - 0.5) * 20, cz - edge, y);
+    this.dress.lamps(cx, cz);
   }
 }
 
@@ -827,6 +936,38 @@ function windowTexture() {
   g.fillRect(12, 14, 40, 12);
   g.fillStyle = '#e9e4dc';
   g.fillRect(10, 50, 44, 4);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.NearestFilter;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** Curtain wall cell (3.2 m × 3.6 m): bluish glass with a sky reflection, thin mullions, a spandrel band. */
+function glassTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const l = g.createLinearGradient(0, 0, 0, 64);
+  l.addColorStop(0, '#e9f3fb');
+  l.addColorStop(0.55, '#9fb9cf');
+  l.addColorStop(1, '#7d96ad');
+  g.fillStyle = l;
+  g.fillRect(0, 0, 64, 64);
+  g.fillStyle = 'rgba(255,255,255,0.35)';
+  g.beginPath();
+  g.moveTo(10, 0);
+  g.lineTo(26, 0);
+  g.lineTo(6, 52);
+  g.lineTo(0, 52);
+  g.fill();
+  g.fillStyle = '#5c6878';
+  g.fillRect(0, 52, 64, 12);
+  g.fillStyle = '#d7dde4';
+  g.fillRect(0, 0, 2, 64);
+  g.fillRect(31, 0, 2, 52);
+  g.fillRect(0, 51, 64, 2);
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
