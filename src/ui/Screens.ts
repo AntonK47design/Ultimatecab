@@ -31,6 +31,10 @@ type ScreenName = 'start' | 'pause' | 'results' | 'settings' | 'leaderboard' | '
 
 const LOGO = `<div class="logo"><span class="logo-a">TAXI</span><span class="logo-b">MAYHEM</span></div>`;
 
+/** Small inline icons (no emoji). */
+const ICON_CUP = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 3h12v2h3v3a4 4 0 0 1-4 4h-.4A5 5 0 0 1 13 15v3h3v3H8v-3h3v-3a5 5 0 0 1-3.6-3H7a4 4 0 0 1-4-4V5h3V3zm12 4v3a2 2 0 0 0 1-2V7h-1zM5 7v1a2 2 0 0 0 1 2V7H5z"/></svg>`;
+const ICON_CAB = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 3h6v2h1.5a2 2 0 0 1 1.9 1.4L19.6 10H21v2h-.5v6a1 1 0 0 1-1 1H18a1 1 0 0 1-1-1v-1H7v1a1 1 0 0 1-1 1H4.5a1 1 0 0 1-1-1v-6H3v-2h1.4l1.2-3.6A2 2 0 0 1 7.5 5H9V3zm-1.5 4-1 3h11l-1-3h-9zM7 13a1.3 1.3 0 1 0 0 2.6A1.3 1.3 0 0 0 7 13zm10 0a1.3 1.3 0 1 0 0 2.6A1.3 1.3 0 0 0 17 13z"/></svg>`;
+
 /** Menu screens (HTML). Only one is visible at a time; settings/leaderboard/garage return to the previous one. */
 export class Screens {
   private root: HTMLDivElement;
@@ -151,11 +155,11 @@ export class Screens {
     const top = this.scores.top(settings.roundMinutes).slice(0, 5);
     const rows = Array.from({ length: 5 }, (_, i) => {
       const e = top[i];
-      return `<li class="${e ? '' : 'empty'}"><span class="rank r${i + 1}">${i + 1}</span><b>${e ? money(e.money) : '—'}</b><span class="rides">${e ? `${e.deliveries} 🚕` : ''}</span></li>`;
+      return `<li class="${e ? '' : 'empty'}"><span class="rank r${i + 1}">${i + 1}</span><b>${e ? money(e.money) : '—'}</b><span class="rides">${e ? `${e.deliveries} ${ICON_CAB}` : ''}</span></li>`;
     }).join('');
     return `
       <div class="board-card" data-act="leaderboard">
-        <div class="board-head"><span>🏆 ${t('topDrivers')}</span><span class="chip">${settings.roundMinutes} ${t('min')}</span></div>
+        <div class="board-head"><span>${ICON_CUP} ${t('topDrivers')}</span><span class="chip">${settings.roundMinutes} ${t('min')}</span></div>
         <ol>${rows}</ol>
         ${top.length ? '' : `<div class="board-empty">${t('beFirst')}</div>`}
         <div class="board-foot">${t('allScores')} ›</div>
@@ -237,7 +241,7 @@ export class Screens {
         const fmt = new Intl.DateTimeFormat(lang, { day: '2-digit', month: '2-digit' });
         const rows = this.scores
           .top(settings.roundMinutes)
-          .map((e, i) => `<tr${e === this.result?.entry ? ' class="mine"' : ''}><td>${i + 1}.</td><td>${money(e.money)}</td><td>${e.deliveries} 🚕</td><td>${fmt.format(e.date)}</td></tr>`)
+          .map((e, i) => `<tr${e === this.result?.entry ? ' class="mine"' : ''}><td>${i + 1}.</td><td>${money(e.money)}</td><td>${e.deliveries} ${ICON_CAB}</td><td>${fmt.format(e.date)}</td></tr>`)
           .join('');
         this.root.innerHTML = `
           <div class="panel">

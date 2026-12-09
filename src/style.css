@@ -304,3 +304,4 @@ body:not(.playing) .speedo { display: none; }
   .board-card { display: none; }
   .panel.start .lb-btn { display: inline-block; }
 }
+.ico { width: 1.05em; height: 1.05em; vertical-align: -0.15em; display: inline-block; }
