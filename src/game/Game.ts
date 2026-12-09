@@ -10,6 +10,8 @@ import { AudioEngine } from '../audio/AudioEngine';
 import { GameSfx } from '../audio/GameSfx';
 import { VehicleAudio } from '../audio/VehicleAudio';
 import { Voices, type VoiceLine } from '../audio/Voices';
+import { Music } from '../audio/Music';
+import { Ambience } from '../audio/Ambience';
 import { FollowCamera } from '../camera/FollowCamera';
 import { Confetti } from '../fx/Confetti';
 import { DriftEffects } from '../fx/DriftEffects';
@@ -55,11 +57,13 @@ export class Game {
   private track: TestTrack | null = null;
   private traffic: Traffic | null = null;
   private peds: Pedestrians | null = null;
+  private ambience: Ambience | null = null;
   private damage: TaxiDamage;
   private cam: FollowCamera;
   private audio = new VehicleAudio();
   private sfx = new GameSfx();
   private voices = new Voices();
+  private music = new Music();
   private overlay = new Overlay();
   private hud: Hud;
   private screens: Screens;
@@ -132,6 +136,11 @@ export class Game {
       this.spawn = gameConfig.spawn;
     } else {
       this.city = new City(this.world, this.scene);
+      this.ambience = new Ambience({
+        pigeons: this.city.parkSpots,
+        construction: [...this.city.constructionSpots, ...this.city.decor.scaffoldSpots],
+        centre: this.city.timesSquare,
+      });
       const s = cityConfig.spawnRoad;
       this.spawn = { x: s.x, y: 1.4, z: s.z };
       this.spawnYaw = s.yaw;
@@ -165,6 +174,7 @@ export class Game {
     }
 
     this.cam = new FollowCamera(window.innerWidth / window.innerHeight, this.world);
+    this.applyQuality();
     this.touch = new TouchControls(this.input);
     this.hud = new Hud(() => this.togglePause());
     this.screens = new Screens(
@@ -229,14 +239,14 @@ export class Game {
     this.resetTaxi();
     this.passengers?.reset(this.taxi.position);
     this.stunts?.reset();
-    this.time = rules.startTime;
+    this.time = settings.roundMinutes === 1 ? rules.startTime : settings.roundMinutes * 60;
     this.money = 0;
     this.deliveries = 0;
     this.bestTip = 0;
     this.continued = false;
     this.doubled = false;
     this.entry = null;
-    this.bestBefore = this.scores.best;
+    this.bestBefore = this.scores.best(settings.roundMinutes);
     this.combo = 0;
     this.comboTimer = 0;
     this.column.show(null);
@@ -258,7 +268,7 @@ export class Game {
     this.sfx.roundEnd();
     vibrate([80, 60, 80]);
     if (this.entry) this.scores.update(this.entry, this.money);
-    else this.entry = this.scores.add(this.money, this.deliveries);
+    else this.entry = this.scores.add(this.money, this.deliveries, settings.roundMinutes);
     const record = this.money > this.bestBefore && this.money > 0;
     if (record) setTimeout(() => this.sfx.record(), 700);
     this.screens.showResults({
@@ -334,6 +344,13 @@ export class Game {
   private applyQuality() {
     this.pixelRatio = Math.min(window.devicePixelRatio, this.maxPixelRatio());
     this.renderer.setPixelRatio(this.pixelRatio);
+    // view distance: fog end and camera far plane
+    const far = gameConfig.fogFarByQuality[settings.quality] ?? gameConfig.fogFar;
+    const fog = this.scene.fog as THREE.Fog;
+    fog.far = far;
+    fog.near = Math.min(gameConfig.fogNear, far * 0.35);
+    this.cam.camera.far = far + 20;
+    this.cam.camera.updateProjectionMatrix();
   }
 
   private onResize() {
@@ -388,11 +405,21 @@ export class Game {
     this.column.update(frameDt);
     this.hud.update(frameDt, this.cam.camera);
     this.updateAudio();
+    this.updateMusic();
+    this.ambience?.update(frameDt, this.cam.camera.position);
     AudioEngine.instance.updateListener(this.cam.camera);
     this.renderer.render(this.scene, this.cam.camera);
     this.updateResolution(frameDt);
     this.speedo.update(this.taxi.forwardSpeed, this.taxi.gearbox.rpm, this.taxi.gearbox.label);
     this.overlay.updateStats(this.fpsSmoothed, this.taxi, this.renderer.info.render);
+  }
+
+  /** Music follows the round: calm in menus, full band while driving, tense at the end, lead at a high combo. */
+  private updateMusic() {
+    const driving = this.state === 'playing';
+    this.music.setMode(driving ? 'drive' : 'menu');
+    this.music.setTense(driving && this.time <= rules.lowTimeWarning);
+    this.music.setLead(driving && this.combo >= audioConfig.musicComboLeadAt);
   }
 
   /** Slow camera sway down the avenue behind the start screen, taxi in the right third. */

@@ -1,6 +1,7 @@
 import { AudioEngine } from '../audio/AudioEngine';
 import { GameSfx } from '../audio/GameSfx';
 import type { ScoreEntry, Scores } from '../game/Scores';
+import { rules } from '../config/rules';
 import { saveSettings, settings, type Quality } from '../game/Settings';
 import { lang, money, t } from './i18n';
 import { el } from './Overlay';
@@ -97,6 +98,11 @@ export class Screens {
         saveSettings();
         this.show('settings');
         break;
+      case 'minutes':
+        settings.roundMinutes = Number(btn.dataset.m);
+        saveSettings();
+        this.show(this.current);
+        break;
       case 'quality':
         settings.quality = btn.dataset.q as Quality;
         saveSettings();
@@ -117,7 +123,7 @@ export class Screens {
           if ((await this.hooks.doubleAd()) && this.result) {
             this.result.money *= 2;
             this.result.canDouble = false;
-            this.result.record = this.result.money >= this.scores.best && this.result.money > 0;
+            this.result.record = this.result.money >= this.scores.best(settings.roundMinutes) && this.result.money > 0;
             this.showResults(this.result);
           }
         } finally {
@@ -142,19 +148,24 @@ export class Screens {
     this.root.classList.toggle('hidden', name === 'none');
     this.root.dataset.screen = name;
     const touch = matchMedia('(pointer: coarse)').matches;
+    const best = this.scores.best(settings.roundMinutes);
+    const minutes = `<div class="minutes"><span>${t('roundLength')}</span><div class="segs">${rules.roundMinutes
+      .map((m) => `<button class="seg ${settings.roundMinutes === m ? 'on' : ''}" data-act="minutes" data-m="${m}">${m} ${t('min')}</button>`)
+      .join('')}</div></div>`;
     switch (name) {
       case 'start':
         this.root.innerHTML = `
           <div class="panel start">
             ${LOGO}
             <button class="btn big" data-act="play">${t('drive')}</button>
+            ${minutes}
             <div class="row">
               <button class="btn small" data-act="garage">${t('garage')}</button>
               <button class="btn small" data-act="leaderboard">${t('leaderboard')}</button>
               <button class="btn small" data-act="settings">${t('settings')}</button>
             </div>
             <div class="hint">${t('goal')}<br>${t(touch ? 'controlsHintTouch' : 'controlsHint')}<br>${t(touch ? 'driftHintTouch' : 'driftHint')}</div>
-            ${this.scores.best > 0 ? `<div class="best">${t('best')}: <b>${money(this.scores.best)}</b></div>` : ''}
+            ${best > 0 ? `<div class="best">${t('best')} (${settings.roundMinutes} ${t('min')}): <b>${money(best)}</b></div>` : ''}
           </div>`;
         break;
       case 'pause':
@@ -177,7 +188,7 @@ export class Screens {
             <div class="result-stats">
               <div><span>${t('deliveries')}</span><b>${r.deliveries}</b></div>
               <div><span>${t('bestTip')}</span><b>${money(r.bestTip)}</b></div>
-              <div><span>${t('best')}</span><b>${money(Math.max(this.scores.best, r.money))}</b></div>
+              <div><span>${t('best')}</span><b>${money(Math.max(best, r.money))}</b></div>
             </div>
             <button class="btn big" data-act="restart">${t('again')}</button>
             <div class="row">
@@ -204,12 +215,14 @@ export class Screens {
       }
       case 'leaderboard': {
         const fmt = new Intl.DateTimeFormat(lang, { day: '2-digit', month: '2-digit' });
-        const rows = this.scores.list
+        const rows = this.scores
+          .top(settings.roundMinutes)
           .map((e, i) => `<tr${e === this.result?.entry ? ' class="mine"' : ''}><td>${i + 1}.</td><td>${money(e.money)}</td><td>${e.deliveries} 🚕</td><td>${fmt.format(e.date)}</td></tr>`)
           .join('');
         this.root.innerHTML = `
           <div class="panel">
             <h1>${t('leaderboard')}</h1>
+            ${minutes}
             ${rows ? `<table class="scores">${rows}</table>` : `<p>${t('noScores')}</p>`}
             <button class="btn" data-act="back">${t('back')}</button>
           </div>`;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { decorConfig as cfg } from '../config/decor';
+import { cityConfig } from '../config/city';
 import { Merger } from './Merger';
 
 /** A building facade that faces a street. */
@@ -39,11 +40,12 @@ const ADS = 6;
  * New-York street dressing on the city's facades: zig-zag fire escapes, shop signs and
  * vertical blade signs, sidewalk sheds with pipe scaffolding, and a "Times Square"
  * crossing with huge animated billboards and scrolling news tickers.
- * Everything is merged: one draw call for metal/wood, one for signs, one for screens.
+ * Metal/wood goes into the city's static layer; signs are merged per render chunk; one mesh for the screens.
  */
 export class CityDecor {
-  private metal = new Merger();
-  private signs = new Merger('keep');
+  private signs = new Merger('keep', cityConfig.chunkSize);
+  /** sidewalk sheds / scaffolds (ambience: construction noise) */
+  readonly scaffoldSpots: THREE.Vector3[] = [];
   private screens: THREE.BufferGeometry[] = [];
   private screenMat: THREE.ShaderMaterial;
   private q = new THREE.Quaternion();
@@ -52,9 +54,13 @@ export class CityDecor {
   private Z = new THREE.Vector3(0, 0, 1);
   private scaffolds = 0;
 
+  /**
+   * @param metal shared flat-shaded vertex-colour merger (the city's static layer: same material, fewer draw calls)
+   */
   constructor(
     private rand: () => number,
     private collider: ColliderFn,
+    private metal: Merger,
   ) {
     this.screenMat = billboardMaterial();
   }
@@ -171,6 +177,7 @@ export class CityDecor {
   /** NY sidewalk shed (green plywood deck on posts), often with pipe scaffolding up the facade. */
   private scaffold(f: Face) {
     this.scaffolds++;
+    this.scaffoldSpots.push(this.pos(f, (f.t0 + f.t1) / 2, 0, 2));
     const len = f.t1 - f.t0;
     const L = Math.min(len - 1, 10 + this.rand() * 8);
     const t = f.t0 + 0.5 + L / 2 + this.rand() * (len - 1 - L);
@@ -247,13 +254,12 @@ export class CityDecor {
 
   // ------------------------------------------------------------------ build
   build(scene: THREE.Scene) {
-    const metal = this.metal.build(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
-    if (metal) scene.add(metal);
     const atlas = signAtlas();
-    const signs = this.signs.build(
-      new THREE.MeshLambertMaterial({ map: atlas, emissive: 0xffffff, emissiveMap: atlas, emissiveIntensity: 0.45, side: THREE.DoubleSide }),
+    scene.add(
+      this.signs.buildChunks(
+        new THREE.MeshLambertMaterial({ map: atlas, emissive: 0xffffff, emissiveMap: atlas, emissiveIntensity: 0.45, side: THREE.DoubleSide }),
+      ),
     );
-    if (signs) scene.add(signs);
     if (this.screens.length) {
       const g = mergeGeometries(this.screens, false)!;
       this.screens.forEach((s) => s.dispose());

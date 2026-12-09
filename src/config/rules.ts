@@ -1,7 +1,8 @@
 /** Round rules, money, tips, combos and passenger wishes – all gameplay numbers in one place. */
 export const rules = {
   // --- round ---
-  startTime: 60, // s
+  startTime: 60, // s for the classic 1-minute round
+  roundMinutes: [1, 2, 3, 5, 10], // round length choices on the start screen (minutes)
   deliveryTimeBase: 6, // s extra time per delivery ...
   deliveryTimePerBlock: 1.3, // ... plus this per block of ride distance
   deliveryTimeMax: 18,
@@ -13,9 +14,10 @@ export const rules = {
   pickupRadius: 7, // m from the waiting passenger
   dropRadius: 7.5, // m from the destination
   boardTime: 0.6, // s boarding animation
-  waitingPassengers: 5,
+  waitingPassengers: 6,
+  waitingMaxDist: 170, // m: waiting passengers appear within this distance of the taxi
   minRideBlocks: 2,
-  maxRideBlocks: 7,
+  maxRideBlocks: 9,
 
   // --- fare ---
   fareBase: 4,

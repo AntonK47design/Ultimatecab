@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { audioConfig as cfg } from '../config/audio';
 
-export type BusName = 'vehicle' | 'sfx' | 'voice' | 'music';
+export type BusName = 'vehicle' | 'sfx' | 'voice' | 'music' | 'ambience';
 
 const SETTINGS_KEY = 'yellowrush.audio';
 
@@ -11,8 +11,8 @@ interface AudioSettings {
 }
 
 /**
- * Central audio singleton: one AudioContext, four buses (vehicle, sfx, voice, music)
- * into a compressed master. Vehicle/sfx/voice share the "effects" volume slider.
+ * Central audio singleton: one AudioContext, five buses (vehicle, sfx, voice, music, ambience)
+ * into a compressed master. Vehicle/sfx/voice/ambience share the "effects" volume slider.
  * Starts only after the first user gesture (browser autoplay rules).
  */
 export class AudioEngine {
@@ -86,6 +86,7 @@ export class AudioEngine {
       sfx: cfg.busSfx,
       voice: cfg.busVoice,
       music: cfg.busMusic,
+      ambience: cfg.busAmbience,
     };
     (Object.keys(levels) as BusName[]).forEach((name) => {
       const duck = ctx.createGain();

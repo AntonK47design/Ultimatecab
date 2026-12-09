@@ -6,20 +6,25 @@ import { GROUP_PROP, tagCollider, type ImpactMaterial } from './physics';
 
 interface Prop {
   body: RAPIER.RigidBody;
-  mesh: THREE.Object3D;
+  kind: Kind;
+  slot: number;
 }
 
 type Kind = 'cone' | 'crate' | 'trash' | 'hydrant' | 'sign' | 'glass';
 
 /**
  * Loose street furniture that flies away physically. Each kind is one merged,
- * vertex-coloured geometry shared by all instances (one draw call per prop).
+ * vertex-coloured geometry drawn as an InstancedMesh (one draw call per kind).
  */
 export class Props {
   private props: Prop[] = [];
   private geos = new Map<Kind, THREE.BufferGeometry>();
   private mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
   private glassMat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.6 });
+  private meshes = new Map<Kind, THREE.InstancedMesh>();
+  private pending = new Map<Kind, THREE.Matrix4[]>();
+  private m = new THREE.Matrix4();
+  private one = new THREE.Vector3(1, 1, 1);
 
   constructor(
     private world: RAPIER.World,
@@ -79,11 +84,10 @@ export class Props {
       body,
     );
     tagCollider(c, { material, isProp: true });
-    const mesh = new THREE.Mesh(this.geo(kind), kind === 'glass' ? this.glassMat : this.mat);
-    mesh.position.set(...pos);
-    mesh.quaternion.copy(q);
-    this.scene.add(mesh);
-    this.props.push({ body, mesh });
+    let list = this.pending.get(kind);
+    if (!list) this.pending.set(kind, (list = []));
+    this.props.push({ body, kind, slot: list.length });
+    list.push(new THREE.Matrix4().compose(new THREE.Vector3(...pos), q, this.one));
     body.sleep();
   }
 
@@ -106,13 +110,30 @@ export class Props {
     this.spawn('glass', RAPIER.ColliderDesc.cuboid(0.8, 0.9, 0.05), [x, y + 0.92, z], 'glass', 120, rotY);
   }
 
+  /** Creates the instanced meshes once all props of the level are spawned (first sync). */
+  private finish() {
+    for (const [kind, list] of this.pending) {
+      const mesh = new THREE.InstancedMesh(this.geo(kind), kind === 'glass' ? this.glassMat : this.mat, list.length);
+      list.forEach((m, i) => mesh.setMatrixAt(i, m));
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false; // instances spread over the whole level
+      this.scene.add(mesh);
+      this.meshes.set(kind, mesh);
+    }
+    this.pending.clear();
+  }
+
+  private q = new THREE.Quaternion();
+  private v = new THREE.Vector3();
   sync() {
+    if (this.pending.size) this.finish();
     for (const p of this.props) {
       if (p.body.isSleeping()) continue;
       const t = p.body.translation();
       const r = p.body.rotation();
-      p.mesh.position.set(t.x, t.y, t.z);
-      p.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+      const mesh = this.meshes.get(p.kind)!;
+      mesh.setMatrixAt(p.slot, this.m.compose(this.v.set(t.x, t.y, t.z), this.q.set(r.x, r.y, r.z, r.w), this.one));
+      mesh.instanceMatrix.needsUpdate = true;
     }
   }
 }

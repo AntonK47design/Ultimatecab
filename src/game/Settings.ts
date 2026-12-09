@@ -3,12 +3,14 @@ export type Quality = 'low' | 'medium' | 'high';
 export interface GameSettings {
   vibration: boolean;
   quality: Quality;
+  /** round length in minutes (see rules.roundMinutes) */
+  roundMinutes: number;
 }
 
 const KEY = 'yellowrush.settings';
 
 function load(): GameSettings {
-  const def: GameSettings = { vibration: true, quality: (navigator.hardwareConcurrency ?? 8) <= 4 ? 'medium' : 'high' };
+  const def: GameSettings = { roundMinutes: 1, vibration: true, quality: (navigator.hardwareConcurrency ?? 8) <= 4 ? 'medium' : 'high' };
   try {
     return { ...def, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
   } catch {

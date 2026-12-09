@@ -11,8 +11,10 @@ import { GROUP_STATIC, tagCollider, type ImpactMaterial, type Surface } from './
 import { Props } from './Props';
 
 /** Fictional street names – avenues run north–south (constant x), streets east–west (constant z). */
-const AVENUES = ['Harbor Ave', 'Maple Ave', 'Liberty Ave', 'Grand Ave', 'Union Ave', 'Pine Ave', 'Bayside Ave'];
-const STREETS = ['12th St', '10th St', '8th St', '6th St', '4th St', '2nd St', 'Canal St'];
+const AVENUES = ['Harbor Ave', 'Maple Ave', 'Liberty Ave', 'Grand Ave', 'Union Ave', 'Park Ave', 'Pine Ave', 'Lexton Ave', 'Bayside Ave', 'River Ave', 'Ferry Ave'];
+const STREETS = ['60th St', '56th St', '52nd St', '48th St', '44th St', '40th St', '36th St', '32nd St', '28th St', '24th St', 'Canal St'];
+
+const has = (list: [number, number][], i: number, j: number) => list.some(([a, b]) => a === i && b === j);
 
 export interface SpawnPoint {
   pos: THREE.Vector3; // on the sidewalk
@@ -22,8 +24,10 @@ export interface SpawnPoint {
 }
 
 /**
- * Small New-York-like city section: 6 × 6 blocks on a road grid, raised sidewalks,
- * buildings with window grids (one draw call), parked cars, a park and a plaza with ramps.
+ * Midtown: a New-York-like district of 10 × 10 blocks on a road grid with raised sidewalks.
+ * Buildings get taller towards the middle (skyscraper core, billboard crossing in the centre),
+ * plus a park, plazas with ramps, building sites with a crane, and an art-deco landmark tower.
+ * Static geometry is merged per render chunk, so the frustum skips what is off screen.
  */
 export class City {
   readonly spawnPoints: SpawnPoint[] = [];
@@ -33,10 +37,14 @@ export class City {
   readonly decor: CityDecor;
   /** centre of the Times-Square crossing */
   readonly timesSquare: THREE.Vector3;
+  /** centres of building sites (ambience: construction noise) */
+  readonly constructionSpots: THREE.Vector3[] = [];
+  /** centres of park and plaza blocks (ambience: pigeons) */
+  readonly parkSpots: THREE.Vector3[] = [];
   private lot = { cx: 0, cz: 0, ts: false };
   private rand = rng(cfg.seed);
-  private staticM = new Merger();
-  private buildingM = new Merger('facade');
+  private staticM = new Merger('none', cfg.chunkSize);
+  private buildingM = new Merger('facade', cfg.chunkSize);
 
   constructor(
     private world: RAPIER.World,
@@ -45,7 +53,7 @@ export class City {
     this.props = new Props(world, scene);
     this.cars = new ParkedCars(world, scene);
     this.half = (cfg.blocks / 2) * P + cfg.roadWidth / 2;
-    this.decor = new CityDecor(rng(cfg.seed + 101), (w, h, d, x, y, z, rotY) => this.boxCollider(w, h, d, x, y, z, 'metal', undefined, rotY));
+    this.decor = new CityDecor(rng(cfg.seed + 101), (w, h, d, x, y, z, rotY) => this.boxCollider(w, h, d, x, y, z, 'metal', undefined, rotY), this.staticM);
     const [ti, tj] = decorConfig.timesSquare;
     this.timesSquare = new THREE.Vector3(this.roadCoord(ti), 0, this.roadCoord(tj));
     this.build();
@@ -155,7 +163,10 @@ export class City {
 
     // ground (asphalt) – covers city plus backdrop ring
     const G = half * 2 + 120;
-    this.staticM.box(G, 1, G, 0, -0.5, 0, palette.asphalt);
+    const flat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    const ground = new Merger();
+    ground.box(G, 1, G, 0, -0.5, 0, palette.asphalt);
+    this.scene.add(ground.build(flat)!);
     this.boxCollider(G, 1, G, 0, -0.5, 0, 'concrete', 'asphalt');
 
     // road markings: dashed centre lines and crosswalks
@@ -187,10 +198,13 @@ export class City {
       for (let j = 0; j < n; j++) {
         const cx = this.blockCenter(i);
         const cz = this.blockCenter(j);
-        const isPark = i === cfg.parkBlock[0] && j === cfg.parkBlock[1];
-        const isPlaza = i === cfg.plazaBlock[0] && j === cfg.plazaBlock[1];
+        const isPark = has(cfg.parkBlocks, i, j);
+        const isPlaza = has(cfg.plazaBlocks, i, j);
+        const isSite = has(cfg.constructionBlocks, i, j);
         const surface: Surface = isPark ? 'grass' : 'cobble';
         const slabColor = isPark ? palette.grass : isPlaza ? 0xcbbba5 : 0xb9b2aa;
+        if (isPark || isPlaza) this.parkSpots.push(new THREE.Vector3(cx, 0, cz));
+        if (isSite) this.constructionSpots.push(new THREE.Vector3(cx, 0, cz));
         // sidewalk slab = curb
         this.staticM.box(B, sh, B, cx, sh / 2, cz, slabColor);
         if (isPark) {
@@ -203,6 +217,8 @@ export class City {
 
         if (isPark) this.buildPark(cx, cz);
         else if (isPlaza) this.buildPlaza(cx, cz);
+        else if (isSite) this.buildSite(cx, cz);
+        else if (i === cfg.landmarkBlock[0] && j === cfg.landmarkBlock[1]) this.buildLandmark(cx, cz);
         else this.buildLot(cx, cz);
 
         this.addSpawnPoints(i, j, cx, cz);
@@ -239,14 +255,11 @@ export class City {
       this.boxCollider(w, 30, d, x, 15, z, 'concrete');
     }
 
-    // build meshes
-    const flat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-    const staticMesh = this.staticM.build(flat)!;
-    this.scene.add(staticMesh);
+    // build meshes (one per render chunk and material)
+    this.decor.build(this.scene); // before the static layer: decor adds its metal parts to it
+    this.scene.add(this.staticM.buildChunks(flat));
     const facade = new THREE.MeshLambertMaterial({ vertexColors: true, map: windowTexture() });
-    const buildings = this.buildingM.build(facade)!;
-    this.scene.add(buildings);
-    this.decor.build(this.scene);
+    this.scene.add(this.buildingM.buildChunks(facade));
     this.cars.finish();
   }
 
@@ -256,8 +269,13 @@ export class City {
     const pattern = this.rand();
     const ts = Math.abs(cx - this.timesSquare.x) < P && Math.abs(cz - this.timesSquare.z) < P;
     this.lot = { cx, cz, ts };
+    // skyscraper core: taller towards the middle of the district
+    const centre = Math.max(0, 1 - Math.hypot(cx, cz) / (this.half * 0.95));
     const H = () =>
-      Math.max(ts ? decorConfig.timesSquareMinHeight : 0, cfg.minBuildingHeight + Math.pow(this.rand(), 1.4) * (cfg.maxBuildingHeight - cfg.minBuildingHeight));
+      Math.max(
+        ts ? decorConfig.timesSquareMinHeight : 0,
+        cfg.minBuildingHeight + Math.pow(this.rand(), 1.4) * (cfg.maxBuildingHeight - cfg.minBuildingHeight) + centre * centre * cfg.centreHeightBoost * (0.4 + this.rand() * 0.6),
+      );
     const x0 = cx - inner;
     const x1 = cx + inner;
     const z0 = cz - inner;
@@ -276,6 +294,111 @@ export class City {
       this.building(x0, sx - gap, sz + gap, z1, H(), this.pickBuildingColor());
       this.building(sx + gap, x1, sz + gap, z1, H(), this.pickBuildingColor());
     }
+  }
+
+  /** Art-deco landmark: stepped tower with setbacks, crown rings and a needle spire (fictional). */
+  private buildLandmark(cx: number, cz: number) {
+    const inner = cfg.blockSize / 2 - cfg.sidewalkWidth;
+    this.lot = { cx, cz, ts: false };
+    const stone = 0xdcc6a2;
+    const trim = 0x8c7a5f;
+    // base podium = a regular building (facade decor, collider)
+    this.building(cx - inner, cx + inner, cz - inner, cz + inner, 30, stone);
+    let y = cfg.sidewalkHeight + 30;
+    const tiers: [number, number][] = [
+      [0.78, 34],
+      [0.6, 26],
+      [0.46, 18],
+      [0.34, 12],
+    ];
+    for (const [s, h] of tiers) {
+      const w = inner * 2 * s;
+      this.buildingM.box(w, h, w, cx, y + h / 2, cz, stone);
+      this.staticM.box(w + 0.6, 0.7, w + 0.6, cx, y + h, cz, trim);
+      // vertical piers on each face
+      for (const k of [-1, 1]) {
+        for (const [ox, oz, pw, pd] of [[k * w * 0.25, w / 2, 0.8, 0.5], [k * w * 0.25, -w / 2, 0.8, 0.5], [w / 2, k * w * 0.25, 0.5, 0.8], [-w / 2, k * w * 0.25, 0.5, 0.8]]) {
+          this.staticM.box(pw, h, pd, cx + ox, y + h / 2, cz + oz, 0xeadbc0);
+        }
+      }
+      y += h;
+    }
+    // crown: stacked rings in gold and a needle
+    for (let k = 0; k < 4; k++) {
+      const r = 4.2 - k * 0.9;
+      this.staticM.add(new THREE.CylinderGeometry(r * 0.85, r, 2.4, 8), k % 2 ? 0xf2c14e : 0xd9a63a, new THREE.Matrix4().makeTranslation(cx, y + 1.2 + k * 2.4, cz));
+    }
+    y += 9.6;
+    this.staticM.add(new THREE.CylinderGeometry(0.15, 0.9, 22, 6), 0xc9cfd6, new THREE.Matrix4().makeTranslation(cx, y + 11, cz));
+  }
+
+  /** Building site: dirt ground with jump ramps, fence, stacked materials and a tower crane. */
+  private buildSite(cx: number, cz: number) {
+    const y = cfg.sidewalkHeight;
+    const inner = cfg.blockSize / 2 - cfg.sidewalkWidth;
+    const dirt = 0x9b7a55;
+    this.staticM.box(inner * 2, 0.04, inner * 2, cx, y + 0.02, cz, dirt);
+    // dirt ramps: drive in through the gaps in the fence and jump
+    this.ramp(cx - 5, cz, y, 7, 8, 1.8, Math.PI / 2, 0x8a6b48);
+    this.ramp(cx + 6, cz + 5, y, 6, 6, 1.2, -Math.PI / 2, 0x8a6b48);
+    this.ramp(cx + 2, cz - 8, y, 6, 5, 1, 0, 0x8a6b48);
+    // plywood fence with entrance gaps in the middle of each side
+    const fence = 0xc9a66b;
+    const fh = 2.4;
+    const seg = inner - 4.5;
+    for (const k of [-1, 1]) {
+      for (const side of [-1, 1]) {
+        const t = side * (4.5 + seg / 2);
+        this.staticM.box(seg, fh, 0.15, cx + t, y + fh / 2, cz + k * inner, fence);
+        this.boxCollider(seg, fh, 0.15, cx + t, y + fh / 2, cz + k * inner, 'wood');
+        this.staticM.box(0.15, fh, seg, cx + k * inner, y + fh / 2, cz + t, fence);
+        this.boxCollider(0.15, fh, seg, cx + k * inner, y + fh / 2, cz + t, 'wood');
+        // orange-white stripe at the gaps
+        this.staticM.box(0.3, fh + 0.2, 0.3, cx + side * 4.5, y + (fh + 0.2) / 2, cz + k * inner, palette.accent);
+        this.staticM.box(0.3, fh + 0.2, 0.3, cx + k * inner, y + (fh + 0.2) / 2, cz + side * 4.5, palette.accent);
+      }
+    }
+    // stacked pallets and pipes
+    for (let k = 0; k < 5; k++) {
+      const px = cx - 10 + this.rand() * 5;
+      const pz = cz + 8 + this.rand() * 4;
+      this.props.crate(px, y + 0.5 + (k % 2) * 1.0, pz);
+    }
+    for (let k = 0; k < 4; k++) this.props.cone(cx - 2 + k * 1.4, cz + 10, y);
+    for (let k = 0; k < 3; k++) {
+      this.staticM.add(new THREE.CylinderGeometry(0.35, 0.35, 8, 6), 0x5f6670, new THREE.Matrix4().compose(new THREE.Vector3(cx + 9, y + 0.35 + k * 0.7, cz - 4 + k * 0.2), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2), new THREE.Vector3(1, 1, 1)));
+    }
+    this.boxCollider(2.2, 2.2, 8, cx + 9, y + 1.1, cz - 4, 'metal');
+    // tower crane: lattice-ish mast, jib, counter jib, counterweight, cab, hook
+    const yellow = 0xf2b01e;
+    const mx = cx + 10;
+    const mz = cz + 10;
+    const mastH = 62;
+    this.staticM.box(3, 1, 3, mx, y + 0.5, mz, palette.concrete);
+    for (const [ox, oz] of [[-0.9, -0.9], [0.9, -0.9], [-0.9, 0.9], [0.9, 0.9]]) this.staticM.box(0.25, mastH, 0.25, mx + ox, y + mastH / 2, mz + oz, yellow);
+    for (let h = 3; h < mastH; h += 3) {
+      this.staticM.box(2, 0.15, 0.15, mx, y + h, mz - 0.9, yellow);
+      this.staticM.box(2, 0.15, 0.15, mx, y + h, mz + 0.9, yellow);
+      this.staticM.box(0.15, 0.15, 2, mx - 0.9, y + h, mz, yellow);
+      this.staticM.box(0.15, 0.15, 2, mx + 0.9, y + h, mz, yellow);
+    }
+    this.boxCollider(2, mastH, 2, mx, y + mastH / 2, mz, 'metal');
+    const top = y + mastH;
+    const yaw = -Math.PI * 0.75;
+    const along = (d: number) => [mx + Math.cos(yaw) * d, mz - Math.sin(yaw) * d] as const;
+    const jib = (d0: number, d1: number, h: number, w: number, yy: number, col: number) => {
+      const [x, z] = along((d0 + d1) / 2);
+      this.staticM.box(d1 - d0, h, w, x, yy, z, col, yaw);
+    };
+    jib(-12, 40, 1.2, 1.2, top + 1, yellow); // jib + counter jib
+    jib(-12, -6, 2.4, 2.6, top - 0.4, palette.concrete); // counterweight
+    this.staticM.box(2, 2, 2, mx, top - 1, mz, 0x3c4a57); // cab
+    this.staticM.box(0.8, 5, 0.8, mx, top + 3.5, mz, yellow); // tower head
+    const [hx, hz] = along(26);
+    this.staticM.box(0.08, 34, 0.08, hx, top - 17, hz, 0x333333); // cable
+    this.staticM.box(1.2, 0.8, 0.6, hx, top - 34, hz, 0xe05a2a); // hook block
+    // a steel beam hanging from the hook
+    this.staticM.box(7, 0.5, 0.5, hx, top - 35.2, hz, 0xb5654a, 0.6);
   }
 
   private buildPark(cx: number, cz: number) {

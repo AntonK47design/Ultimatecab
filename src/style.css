@@ -252,3 +252,6 @@ body:not(.playing) .speedo { display: none; }
 .scores td { padding: 2px calc(var(--u) * 0.14); text-align: right; }
 .scores tr.mine { background: var(--taxi); }
 .fake-ad { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: #111; color: #fff; font-weight: 900; font-size: 40px; }
+
+.minutes { display: flex; align-items: center; gap: calc(var(--u) * 0.12); font-weight: 800; font-size: calc(var(--u) * 0.17); margin: calc(var(--u) * 0.08) 0; }
+.minutes .seg { min-height: 32px; padding: 4px calc(var(--u) * 0.12); }

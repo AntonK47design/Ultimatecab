@@ -86,7 +86,8 @@ export class PassengerManager {
     const pts = this.city.spawnPoints;
     for (let attempt = 0; attempt < 60; attempt++) {
       const spawn = pts[Math.floor(Math.random() * pts.length)];
-      if (flatDist(spawn.pos, taxiPos) < 30) continue;
+      const d = flatDist(spawn.pos, taxiPos);
+      if (d < 30 || (attempt < 45 && d > rules.waitingMaxDist)) continue;
       if (this.waiting.some((w) => flatDist(w.spawn.pos, spawn.pos) < 40)) continue;
       if (this.ride && flatDist(this.ride.dest.pos, spawn.pos) < 20) continue;
       const dests = pts.filter((d) => {
@@ -154,6 +155,15 @@ export class PassengerManager {
     }
 
     if (!active) return;
+
+    // the city is big: passengers left far behind wave somewhere closer instead
+    const far = this.waiting.findIndex((w) => flatDist(w.spawn.pos, taxiPos) > rules.waitingMaxDist * 1.6);
+    if (far >= 0) {
+      const w = this.waiting.splice(far, 1)[0];
+      this.scene.remove(w.p.root);
+      w.p.dispose();
+      this.spawnWaiting(taxiPos);
+    }
 
     // pickup
     if (!this.ride && !this.boarding && stopped) {

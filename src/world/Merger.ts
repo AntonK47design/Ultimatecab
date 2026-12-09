@@ -12,7 +12,14 @@ export class Merger {
   private parts: THREE.BufferGeometry[] = [];
   private col = new THREE.Color();
 
-  constructor(private uvMode: 'none' | 'facade' | 'keep' = 'none') {}
+  /**
+   * @param chunk if > 0, parts are grouped into square chunks of this size (m) by their centre,
+   *   and `buildChunks` makes one mesh per chunk, so the camera frustum can skip what is off screen.
+   */
+  constructor(
+    private uvMode: 'none' | 'facade' | 'keep' = 'none',
+    private chunk = 0,
+  ) {}
 
   add(geo: THREE.BufferGeometry, color: number | THREE.Color, matrix?: THREE.Matrix4) {
     let g = geo.index ? geo.toNonIndexed() : geo.clone();
@@ -65,6 +72,30 @@ export class Merger {
       uv[i * 2 + 1] = v;
     }
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  }
+
+  /** One mesh per chunk (see constructor), all sharing the material. */
+  buildChunks(material: THREE.Material): THREE.Group {
+    const group = new THREE.Group();
+    const size = this.chunk || 1e9;
+    const byKey = new Map<string, THREE.BufferGeometry[]>();
+    const box = new THREE.Box3();
+    const c = new THREE.Vector3();
+    for (const p of this.parts) {
+      box.setFromBufferAttribute(p.getAttribute('position') as THREE.BufferAttribute).getCenter(c);
+      const key = `${Math.floor(c.x / size)},${Math.floor(c.z / size)}`;
+      let list = byKey.get(key);
+      if (!list) byKey.set(key, (list = []));
+      list.push(p);
+    }
+    for (const list of byKey.values()) {
+      const merged = mergeGeometries(list, false)!;
+      merged.computeBoundingSphere();
+      group.add(new THREE.Mesh(merged, material));
+    }
+    this.parts.forEach((p) => p.dispose());
+    this.parts = [];
+    return group;
   }
 
   build(material: THREE.Material): THREE.Mesh | null {

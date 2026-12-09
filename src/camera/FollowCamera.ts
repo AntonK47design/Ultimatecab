@@ -1,6 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { cameraConfig as cfg } from '../config/camera';
+import { gameConfig } from '../config/game';
 import { vehicleConfig } from '../config/vehicle';
 import { QUERY_STATIC } from '../world/physics';
 import type { Taxi } from '../vehicle/Taxi';
@@ -33,7 +34,7 @@ export class FollowCamera {
     aspect: number,
     private world: RAPIER.World,
   ) {
-    this.camera = new THREE.PerspectiveCamera(cfg.fovMin, aspect, 0.1, 400);
+    this.camera = new THREE.PerspectiveCamera(cfg.fovMin, aspect, 0.1, gameConfig.fogFar + 20) // nothing past the fog is drawn;
   }
 
   /** Jump straight to the chase position on the next update (after a reset). */
