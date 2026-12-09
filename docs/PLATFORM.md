@@ -62,6 +62,25 @@ Leaderboards are listed in `public/playgama-bridge-config.json`.
 - **Daily bonus popup:** not in a player's very first session; it appears from the next one on.
 - **All stars:** when the last star of the game is earned, the results say the whole city is done for now and more districts will follow (YouTube design guideline: say when there is no more content).
 
+## Sound (Playgama 3.3.2: no sound synthesized in code)
+Every sound is a recording released under **CC0** on Freesound.
+- **Files:** 47 small mp3 files plus two music loops in `public/sfx`, about 1.9 MB in total.
+- **Sources:** `public/sfx/CREDITS.md` lists every source with its link and author.
+- **Preparation:** `tools/sfx/process.py` cuts, loops, level-matches and encodes the recordings. `tools/sfx/picks.txt` lists the source ids.
+- **Loading:** the sounds are fetched after the first playable frame, so loading time is unchanged. They are decoded once the player first taps or presses a key.
+- **Music:** streamed through audio elements, so phones don't hold a decoded minute of stereo in memory. In the last seconds of a round it plays faster at the same pitch. It pauses with every pause, ad and platform pause.
+- **Engine:** each vehicle has its own engine recording:
+
+  | Vehicle | Recording |
+  |---|---|
+  | Yellow cab | Mini Cooper |
+  | London cab | Diesel |
+  | Scooter | 2-stroke scooter |
+
+  The loop's pitch follows the rpm, and it opens up with throttle.
+- **Voices:** one voice actor's NPC lines ("Hey", "Let's go", "Whoooo", "Nooo", ...). Each passenger plays them at its own pitch.
+- **Code:** no oscillators and no generated noise are left in the code.
+
 ## Test button (our website only)
 On `*.github.io` and `localhost`, Settings has **"TEST: unlock everything"**. It unlocks:
 - every district, with three stars,

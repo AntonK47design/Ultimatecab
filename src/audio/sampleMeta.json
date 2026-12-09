@@ -1,0 +1,173 @@
+{
+ "cash": {
+  "dur": 1.338
+ },
+ "coin": {
+  "dur": 0.164
+ },
+ "bell": {
+  "dur": 1.2
+ },
+ "tick": {
+  "dur": 0.182
+ },
+ "door": {
+  "dur": 0.503
+ },
+ "whoosh": {
+  "dur": 0.426
+ },
+ "splat": {
+  "dur": 0.621
+ },
+ "wrong": {
+  "dur": 0.9
+ },
+ "click": {
+  "dur": 0.15
+ },
+ "whistle": {
+  "dur": 0.894
+ },
+ "tada": {
+  "dur": 1.576
+ },
+ "honk1": {
+  "dur": 0.594
+ },
+ "honk2": {
+  "dur": 0.648
+ },
+ "eng_cab": {
+  "loop": true,
+  "pad": 0.1,
+  "body": 2.27365
+ },
+ "eng_london": {
+  "loop": true,
+  "pad": 0.1,
+  "body": 2.5
+ },
+ "eng_vespa": {
+  "loop": true,
+  "pad": 0.1,
+  "body": 2.0
+ },
+ "squeal": {
+  "loop": true,
+  "pad": 0.1,
+  "body": 3.0
+ },
+ "road": {
+  "loop": true,
+  "pad": 0.1,
+  "body": 4.0
+ },
+ "gravel": {
+  "loop": true,
+  "pad": 0.1,
+  "body": 7.09819
+ },
+ "scrape": {
+  "loop": true,
+  "pad": 0.1,
+  "body": 1.39998
+ },
+ "horn": {
+  "loop": true,
+  "pad": 0.1,
+  "body": 0.9
+ },
+ "crash": {
+  "dur": 2.2
+ },
+ "clank": {
+  "dur": 0.54
+ },
+ "glass": {
+  "dur": 0.577
+ },
+ "thud": {
+  "dur": 0.171
+ },
+ "bump": {
+  "dur": 0.5
+ },
+ "backfire": {
+  "dur": 0.8
+ },
+ "amb_street": {
+  "loop": true,
+  "pad": 0.1,
+  "body": 24.0
+ },
+ "amb_square": {
+  "loop": true,
+  "pad": 0.1,
+  "body": 18.0
+ },
+ "siren": {
+  "dur": 9.0
+ },
+ "wings": {
+  "dur": 1.204
+ },
+ "coo": {
+  "dur": 3.0
+ },
+ "jackhammer": {
+  "dur": 4.0
+ },
+ "v_hey": {
+  "dur": 0.368
+ },
+ "v_yo": {
+  "dur": 0.391
+ },
+ "v_letsgo": {
+  "dur": 0.65
+ },
+ "v_thisway": {
+  "dur": 0.509
+ },
+ "v_whoooo": {
+  "dur": 0.725
+ },
+ "v_scream": {
+  "dur": 1.512
+ },
+ "v_ugh": {
+  "dur": 0.606
+ },
+ "v_dang": {
+  "dur": 0.496
+ },
+ "v_wedidit": {
+  "dur": 0.696
+ },
+ "v_nice": {
+  "dur": 0.78
+ },
+ "v_nooo": {
+  "dur": 0.741
+ },
+ "v_letsmove": {
+  "dur": 0.594
+ },
+ "v_alright": {
+  "dur": 0.499
+ },
+ "v_snore": {
+  "dur": 3.2
+ },
+ "music_menu": {
+  "loop": true,
+  "pad": 0,
+  "body": 36.44544
+ },
+ "music_drive": {
+  "loop": true,
+  "pad": 0,
+  "body": 58.31744
+ }
+}

@@ -24,8 +24,8 @@ export interface CarModel {
   /** half size of the dent box (crash damage) */
   bodyHalf: [number, number, number];
   shadow: [number, number];
-  /** engine firings per revolution (sound pitch) */
-  engineFires: number;
+  /** engine recording (loop) and how far its pitch rises from idle to redline */
+  engine: { sample: 'eng_cab' | 'eng_london' | 'eng_vespa'; rise: number };
   /** camera distance factor */
   camScale: number;
 }
@@ -46,7 +46,7 @@ export const cars: CarModel[] = [
     dims: [1.84, 1.1, 4.5],
     bodyHalf: [0.93, 0.42, 2.22],
     shadow: [2.7, 5.3],
-    engineFires: 4,
+    engine: { sample: 'eng_cab', rise: 1.6 },
     camScale: 1,
   },
   {
@@ -77,7 +77,7 @@ export const cars: CarModel[] = [
     dims: [1.84, 1.5, 4.3],
     bodyHalf: [0.92, 0.5, 2.1],
     shadow: [2.6, 5.0],
-    engineFires: 3,
+    engine: { sample: 'eng_london', rise: 1.3 },
     camScale: 1.05,
   },
   {
@@ -111,7 +111,7 @@ export const cars: CarModel[] = [
     dims: [0.8, 1.4, 2.0],
     bodyHalf: [0.34, 0.5, 0.95],
     shadow: [1.2, 2.5],
-    engineFires: 7,
+    engine: { sample: 'eng_vespa', rise: 1.7 },
     camScale: 0.85,
   },
 ];

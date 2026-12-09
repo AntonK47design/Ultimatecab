@@ -47,9 +47,8 @@
 - Archive `taxi-mayhem-0.4.0` uploaded.
 
 ## Open points against the Playgama / YouTube rules
-- **3.3.2**: sound "synthesized in code ... is not accepted". All our audio (engine, music,
-  voices, ambience) is procedural Web Audio. To pass moderation it has to become recorded or
-  produced audio files (ogg/mp3).
+- **3.3.2**: sound "synthesized in code ... is not accepted". *Solved later*: all audio is now
+  recorded CC0 files (see `docs/PLATFORM.md`, section Sound).
 - **YouTube Playables**: requires portrait **and** landscape. The game is landscape-only
   (rotate hint).
 - Covers (square, portrait, landscape) are still missing in the console.

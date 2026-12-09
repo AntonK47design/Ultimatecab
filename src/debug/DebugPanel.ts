@@ -93,7 +93,6 @@ export async function createDebugPanel(hooks: { onMassChange: () => void; onGrav
   const au = gui.addFolder('Audio');
   const a = audioConfig;
   au.add(a, 'engineVolume', 0, 1.5, 0.01);
-  au.add(a, 'engineCylinderFires', 1, 8, 1);
   au.add(a, 'backfireChance', 0, 1, 0.01);
   au.add(a, 'tireVolume', 0, 1.5, 0.01);
   au.add(a, 'rollVolume', 0, 1.5, 0.01);

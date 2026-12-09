@@ -28,9 +28,9 @@ export class AudioEngine {
   private fxGroup!: GainNode;
   private buses = {} as Record<BusName, GainNode>;
   private duckGains = {} as Record<BusName, GainNode>;
-  private noise: AudioBuffer | null = null;
   private unlockCallbacks: (() => void)[] = [];
   private pauseReasons = new Set<string>();
+  private pauseListeners: ((paused: boolean) => void)[] = [];
 
   settings: AudioSettings = loadSettings();
 
@@ -47,6 +47,15 @@ export class AudioEngine {
 
   get ready() {
     return !!this.ctx && this.ctx.state !== 'closed';
+  }
+
+  get paused() {
+    return this.pauseReasons.size > 0;
+  }
+
+  /** Called whenever audio is paused or resumed (streamed music follows it). */
+  onPausedChange(cb: (paused: boolean) => void) {
+    this.pauseListeners.push(cb);
   }
 
   /** Register code that builds sound graphs once the context exists. */
@@ -100,12 +109,6 @@ export class AudioEngine {
       this.buses[name] = bus;
       this.duckGains[name] = duck;
     });
-
-    // 2 s of white noise shared by all noise-based sounds
-    const len = ctx.sampleRate * 2;
-    this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
-    const d = this.noise.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
   }
 
   bus(name: BusName): GainNode {
@@ -114,14 +117,6 @@ export class AudioEngine {
 
   get now() {
     return this.ctx?.currentTime ?? 0;
-  }
-
-  /** Looping white-noise source (caller starts/stops). */
-  noiseSource(loop = true): AudioBufferSourceNode {
-    const src = this.ctx!.createBufferSource();
-    src.buffer = this.noise;
-    src.loop = loop;
-    return src;
   }
 
   /** Spatial panner for world objects (relative to the camera listener). */
@@ -205,6 +200,8 @@ export class AudioEngine {
   setPaused(reason: string, paused: boolean) {
     if (paused) this.pauseReasons.add(reason);
     else this.pauseReasons.delete(reason);
+    const any = this.pauseReasons.size > 0;
+    this.pauseListeners.forEach((cb) => cb(any));
     if (!this.ctx) return;
     if (this.pauseReasons.size > 0) void this.ctx.suspend();
     else void this.ctx.resume();

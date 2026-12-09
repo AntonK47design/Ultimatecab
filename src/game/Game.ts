@@ -1,3 +1,4 @@
+import { samples } from '../audio/Samples';
 import { Shop } from './Shop';
 import { track } from '../platform/analytics';
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -451,7 +452,7 @@ export class Game {
     vehicleConfig.launchAccel *= 1 + careerConfig.engineAccelPerLevel * e;
     vehicleConfig.frontGrip *= 1 + careerConfig.tiresGripPerLevel * g;
     vehicleConfig.rearGrip *= 1 + careerConfig.tiresGripPerLevel * g;
-    audioConfig.engineCylinderFires = model.engineFires;
+    this.audio.setEngine(model.engine.sample, model.engine.rise);
     cameraConfig.distance = BASE_CAM.distance * model.camScale;
     cameraConfig.height = BASE_CAM.height * model.camScale;
     cameraConfig.roofHeight = model.id === 'london' ? 1.15 : model.id === 'vespa' ? 0.7 : BASE_CAM.roofHeight;
@@ -479,7 +480,11 @@ export class Game {
       // game_ready once the first playable frame is on screen
       if (!this.readySent) {
         this.readySent = true;
-        requestAnimationFrame(() => this.platform.gameReady());
+        requestAnimationFrame(() => {
+          this.platform.gameReady();
+          // recorded sounds load after the first playable frame, so they never delay it
+          samples.preload();
+        });
       }
     });
   }

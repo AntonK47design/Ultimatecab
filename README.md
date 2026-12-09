@@ -1,7 +1,7 @@
 # Taxi Mayhem
 
 3D-Arcade-Taxispiel im Low-Poly-Stil für Browser (Playgama, YouTube Playables), Handy zuerst.
-Vite + TypeScript, Three.js, Rapier (Raycast-Fahrzeug), eigene Web-Audio-Engine.
+Vite + TypeScript, Three.js, Rapier (Raycast-Fahrzeug), Web Audio mit CC0-Aufnahmen (`public/sfx`, Quellen in `public/sfx/CREDITS.md`).
 
 **Spielen:** https://antonk47design.github.io/Ultimatecab/ (Tuning-Panel: `?debug` anhängen).
 Jeder Push auf den Entwicklungs-Branch baut und veröffentlicht die Seite automatisch (`.github/workflows/pages.yml`).
@@ -37,7 +37,7 @@ Werbung, Ranglisten, Käufe, Analytics, Sprache und YouTube-Regeln: siehe [`docs
 |---|---|
 | `src/config/` | **Alle** Tuning-Werte: Fahrphysik, Kamera, Audio, Farben, Spiel |
 | `src/vehicle/` | Fahrzeug (Raycast-Fahrwerk, Drift, Karosserie-Feder), Getriebe, Modelle (Yellow Cab, London-Taxi, Vespa), Schäden |
-| `src/audio/` | `AudioEngine` (Busse, Ducking, Pause, Lautstärke) und `VehicleAudio` (prozedurale Fahrzeugklänge) |
+| `src/audio/` | `AudioEngine` (Busse, Ducking, Pause, Lautstärke), `Samples` (lädt die Aufnahmen), `VehicleAudio`, `GameSfx`, `Voices`, `Ambience`, `Music` |
 | `src/camera/` | Verfolgerkamera |
 | `src/world/` | Stadt (Stadtteile, Wahrzeichen, Tunneltore), Verkehr, Passanten, Requisiten, Kollisionsgruppen |
 | `src/passengers/` | Fahrgäste, Wünsche (Eilig, Torte, Party, Tourist, Schlafender Opa), Fahrpreis |

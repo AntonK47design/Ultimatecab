@@ -1,4 +1,4 @@
-/** Mix levels and synthesis parameters for the procedural AudioEngine. */
+/** Mix levels for the recorded sounds (public/sfx, CC0). */
 export const audioConfig = {
   masterVolume: 0.9,
   defaultMusicVolume: 0.7,
@@ -9,11 +9,10 @@ export const audioConfig = {
   busMusic: 0.6,
   busAmbience: 0.55,
 
-  // --- music (procedural surf / garage rock, see audio/Music.ts) ---
-  musicBpm: 152,
-  musicTenseBpm: 168, // last seconds of the round
-  musicComboLeadAt: 3, // combo level that brings in the lead guitar
-  musicLevels: { drums: 0.85, bass: 0.75, rhythm: 0.42, lead: 0.36, arp: 0.4, perc: 0.5 } as Record<string, number>,
+  // --- music (two recorded loops, see audio/Music.ts) ---
+  musicTenseRate: 1.08, // last seconds of the round: faster, same pitch
+  musicComboLeadAt: 3, // combo level that lifts the music a little
+  musicLevels: { menu: 0.85, drive: 1.5 },
 
   // --- city ambience (see audio/Ambience.ts) ---
   ambienceTraffic: 0.35,
@@ -22,7 +21,6 @@ export const audioConfig = {
   ambienceConstructionDist: 55, // m: jackhammer / clanks near building sites and scaffolds
 
   engineVolume: 0.55,
-  engineCylinderFires: 4, // firings per revolution (V8)
   backfireChance: 0.55,
   backfireRpmFraction: 0.62,
 
@@ -31,8 +29,7 @@ export const audioConfig = {
   scrapeVolume: 0.5,
   suspensionVolume: 0.7,
   impactVolume: 0.9,
-  hornVolume: 0.35,
-  hornFreqs: [415, 523] as number[],
+  hornVolume: 0.17,
 
   impactMinDeltaV: 0.9, // m/s velocity change before an impact is audible
   impactCooldown: 0.1,
