@@ -28,6 +28,8 @@ import { City } from '../world/City';
 import { colliderInfo } from '../world/physics';
 import { LightColumn, TargetArrow } from '../world/Targets';
 import { TestTrack } from '../world/TestTrack';
+import { Traffic } from '../world/Traffic';
+import { trafficConfig } from '../config/traffic';
 import { Scores, type ScoreEntry } from './Scores';
 import { qualityPixelRatio, settings, vibrate } from './Settings';
 import { Stunts, type StuntEvent } from './Stunts';
@@ -48,6 +50,7 @@ export class Game {
   private taxi: Taxi;
   private city: City | null = null;
   private track: TestTrack | null = null;
+  private traffic: Traffic | null = null;
   private cam: FollowCamera;
   private audio = new VehicleAudio();
   private sfx = new GameSfx();
@@ -146,7 +149,9 @@ export class Game {
         onRushLate: (r) => this.onRushLate(r),
       });
       this.passengers.reset(this.taxi.position);
-      this.stunts = new Stunts(this.city.cars.cars);
+      this.traffic = new Traffic(this.world, this.scene, trafficConfig.count[settings.quality] ?? 12, this.taxi.position);
+      this.traffic.onHonk = (at) => this.sfx.honk(at);
+      this.stunts = new Stunts([...this.city.cars.cars, ...this.traffic.cars]);
       this.stunts.onStunt = (e) => this.onStunt(e);
     }
 
@@ -355,6 +360,7 @@ export class Game {
     if (this.city) {
       this.city.props.sync();
       this.city.cars.sync();
+      this.traffic?.sync();
     }
 
     if (this.state === 'menu') this.updateMenuCamera(frameDt);
@@ -453,6 +459,7 @@ export class Game {
   private physicsStep(dt: number) {
     const input = this.state === 'playing' ? this.input.state : this.state === 'ended' ? BRAKE_INPUT : NO_INPUT;
     this.taxi.step(dt, input);
+    if (this.traffic && this.city) this.traffic.step(dt, this.taxi.position, this.taxi.speed, this.city.cars.cars);
     this.world.step(this.events);
     this.simTime += dt;
     this.taxi.snapshot();
@@ -507,6 +514,10 @@ export class Game {
     this.contactCooldown.set(otherHandle, this.simTime);
 
     const dv = impulse / vehicleConfig.mass; // taxi velocity change
+    if (info.isTraffic) {
+      const parent = this.world.getCollider(otherHandle)?.parent();
+      if (parent) this.traffic?.hit(parent.handle, dv);
+    }
     let intensity: number;
     if (info.isProp) {
       if (!fresh) return;

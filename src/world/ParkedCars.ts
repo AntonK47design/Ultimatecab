@@ -102,7 +102,7 @@ export class ParkedCars {
 }
 
 /** Generic low-poly sedan; white body parts get tinted by the instance colour. */
-function carGeometry() {
+export function carGeometry() {
   const m = new Merger();
   const white = 0xffffff;
   const dark = 0x2d3346;
@@ -126,13 +126,13 @@ function carGeometry() {
   return m.build(new THREE.MeshBasicMaterial())!.geometry;
 }
 
-function shadowGeometry() {
+export function shadowGeometry() {
   const g = new THREE.PlaneGeometry(2.3, 4.8);
   g.rotateX(-Math.PI / 2);
   return g;
 }
 
-function shadowMaterial() {
+export function shadowMaterial() {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
   const g = c.getContext('2d')!;

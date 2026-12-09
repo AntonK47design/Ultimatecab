@@ -113,4 +113,35 @@ export class GameSfx {
     if (t < 0) return;
     [523, 659, 784, 1047, 1319].forEach((f, i) => this.tone(t + i * 0.09, f, 0.35, 0.16, 'triangle'));
   }
+
+  /** Two-tone car horn from a traffic car, placed in the world. */
+  honk(at: { x: number; y: number; z: number }) {
+    const t = this.t;
+    if (t < 0) return;
+    const ctx = this.ae.ctx!;
+    const pan = this.ae.createPanner('sfx');
+    pan.positionX.value = at.x;
+    pan.positionY.value = at.y;
+    pan.positionZ.value = at.z;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 1800;
+    const g = ctx.createGain();
+    const dur = 0.28 + Math.random() * 0.25;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.16, t + 0.02);
+    g.gain.setValueAtTime(0.16, t + dur);
+    g.gain.linearRampToValueAtTime(0, t + dur + 0.05);
+    f.connect(g).connect(pan);
+    const base = 330 + Math.random() * 90;
+    for (const mul of [1, 1.26]) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = base * mul;
+      o.connect(f);
+      o.start(t);
+      o.stop(t + dur + 0.08);
+    }
+    setTimeout(() => pan.disconnect(), (dur + 0.3) * 1000);
+  }
 }

@@ -5,6 +5,9 @@ Live: https://antonk47design.github.io/Ultimatecab/ (test track: `?track=test`, 
 ## What is in
 - **City**: 6 × 6 blocks with a road grid, raised sidewalks, buildings with window facades (one draw call),
   a park, a plaza with ramps, hydrants, trash cans and pushable parked cars. Fictional street names.
+- **Traffic**: 8–16 cars and vans (by graphics quality) drive in the right lane, turn at intersections,
+  queue behind each other, stop for the taxi and honk. A hard hit knocks a car loose so it can be shoved;
+  it is recycled out of sight later. Near misses count against traffic too. Settings: `src/config/traffic.ts`.
 - **Passengers**: 5 people wait on the sidewalks with a turquoise sign (wish icon + ride length in blocks)
   and wave when the taxi comes close. Stop next to them (< 10 km/h) to pick up.
   Three wishes plus "just a ride":

@@ -21,6 +21,8 @@ export interface ColliderInfo {
   grip?: number;
   isProp?: boolean;
   isCar?: boolean;
+  /** moving traffic car (gets knocked loose when hit) */
+  isTraffic?: boolean;
 }
 
 /** Collider handle → gameplay/audio info. */
