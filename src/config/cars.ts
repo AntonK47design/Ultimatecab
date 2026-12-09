@@ -105,10 +105,14 @@ export const cars: CarModel[] = [
       wheelRadius: 0.3,
       maxSpeed: 30,
       launchAccel: 19,
-      steerAngleLow: 50,
-      steerAngleHigh: 21,
-      frontGrip: 2.15,
-      rearGrip: 2.0,
+      // tightest turning of the three: big lock at any speed and the grip to use it
+      steerAngleLow: 62,
+      steerAngleHigh: 30,
+      steerFalloffPower: 1.2,
+      // tyre side forces act at the centre of mass height: cornering cannot roll the scooter over
+      lateralForceLift: 0.42,
+      frontGrip: 2.6,
+      rearGrip: 2.4,
       driftRearGrip: 0.5,
       bodyRollPerAccel: -1.8, // negative: leans into the curve
       maxBodyRoll: 16,
