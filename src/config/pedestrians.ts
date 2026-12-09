@@ -10,9 +10,11 @@ export const pedestrianConfig = {
   recycleDist: 110,
   // dodging the taxi
   dodgeMinSpeed: 2.5, // m/s taxi speed
-  dodgeLookahead: 1.3, // s until the taxi would pass
+  dodgeLookahead: 0.45, // s until the taxi would pass: they react at the last moment
   dodgeRadius: 2.4, // m: taxi passes closer than this → dive
-  dodgeSpeed: 6.5, // m/s sideways
+  dodgeSpeed: 6.5, // m/s sideways (minimum)
+  dodgeMaxSpeed: 13, // m/s: faster when the taxi is right on them
+  dodgeClear: 3.0, // m: sideways distance from the taxi's line they aim to reach in time
   dodgeTime: 0.55, // s in the air
   dodgeHeight: 0.8, // m
 };

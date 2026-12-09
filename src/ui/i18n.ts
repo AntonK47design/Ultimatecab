@@ -109,7 +109,8 @@ const strings = {
 } as const;
 
 export type StringKey = keyof (typeof strings)['en'];
-export const lang: keyof typeof strings = navigator.language?.toLowerCase().startsWith('de') ? 'de' : 'en';
+// The game ships in English; German strings are kept for a later language option.
+export const lang: keyof typeof strings = 'en';
 
 export function t(key: StringKey): string {
   return strings[lang][key] ?? strings.en[key];

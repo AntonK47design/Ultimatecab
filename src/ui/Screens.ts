@@ -27,7 +27,7 @@ export interface RoundResult {
 
 type ScreenName = 'start' | 'pause' | 'results' | 'settings' | 'leaderboard' | 'garage' | 'none';
 
-const LOGO = `<div class="logo"><span class="logo-a">YELLOW</span><span class="logo-b">RUSH</span></div>`;
+const LOGO = `<div class="logo"><span class="logo-a">TAXI</span><span class="logo-b">MAYHEM</span></div>`;
 
 /** Menu screens (HTML). Only one is visible at a time; settings/leaderboard/garage return to the previous one. */
 export class Screens {

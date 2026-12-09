@@ -373,8 +373,8 @@ function adAtlas() {
     g.fillRect(x + 335, y + 88, 100, 40);
     g.fillStyle = '#ffc21a';
     g.fillRect(x + 345, y + 96, 80, 26);
-    text('YELLOW', x + 150, y + 90, 80, '#ff3d7f', 260);
-    text('RUSH', x + 150, y + 170, 90, '#2b2733', 260);
+    text('TAXI', x + 150, y + 90, 80, '#ff3d7f', 260);
+    text('MAYHEM', x + 150, y + 170, 70, '#2b2733', 260);
   });
   ad(1, (x, y) => {
     grad(x, y, '#3b2a6e', '#8a5bd1');

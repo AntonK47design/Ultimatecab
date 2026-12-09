@@ -216,7 +216,7 @@ export class Pedestrians {
         const cx = dx - tvx * tc;
         const cz = dz - tvz * tc;
         const miss = Math.hypot(cx, cz);
-        if ((tc > 0 && tc < cfg.dodgeLookahead && miss < cfg.dodgeRadius) || dist < 2.6) this.dodge(p, cx, cz, tvx, tvz, dist, camPos);
+        if ((tc > 0 && tc < cfg.dodgeLookahead && miss < cfg.dodgeRadius) || dist < 2.6) this.dodge(p, cx, cz, tvx, tvz, tc, miss, camPos);
       }
 
       p.t += dt;
@@ -353,7 +353,7 @@ export class Pedestrians {
   }
 
   /** Dive sideways out of the taxi's path. (cx, cz) = offset from the taxi's line to the ped. */
-  private dodge(p: Ped, cx: number, cz: number, tvx: number, tvz: number, dist: number, camPos: THREE.Vector3) {
+  private dodge(p: Ped, cx: number, cz: number, tvx: number, tvz: number, tc: number, miss: number, camPos: THREE.Vector3) {
     const sp = Math.hypot(tvx, tvz) || 1;
     // perpendicular to the taxi's motion, away from its line
     let nx = -tvz / sp;
@@ -371,7 +371,9 @@ export class Pedestrians {
       nx = -nx;
       nz = -nz;
     }
-    const v = cfg.dodgeSpeed * (dist < 4 ? 1.4 : 1);
+    // fast enough to be clear of the taxi's line before it arrives (last-moment dive)
+    const need = Math.max(0, cfg.dodgeClear - miss);
+    const v = Math.min(cfg.dodgeMaxSpeed, Math.max(cfg.dodgeSpeed, need / Math.max(0.2, tc)));
     p.vel.set(nx * v, nz * v);
     p.mode = 'dodge';
     p.t = 0;

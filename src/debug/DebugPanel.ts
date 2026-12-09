@@ -17,21 +17,21 @@ export async function createDebugPanel(hooks: { onMassChange: () => void; onGrav
   const chassis = gui.addFolder('Chassis');
   chassis.add(v, 'gravity', 5, 25, 0.1).onChange(hooks.onGravityChange);
   chassis.add(v, 'mass', 400, 3000, 10).onChange(hooks.onMassChange);
-  chassis.add(v, 'centerOfMassY', -0.8, 0.4, 0.01).name('Schwerpunkt Y').onChange(hooks.onMassChange);
+  chassis.add(v, 'centerOfMassY', -0.8, 0.4, 0.01).name('Centre of mass Y').onChange(hooks.onMassChange);
   chassis.add(v, 'inertiaScale', 0.5, 4, 0.05).onChange(hooks.onMassChange);
   chassis.add(v, 'angularDamping', 0, 3, 0.05).onChange(hooks.onMassChange);
   chassis.close();
 
-  const susp = gui.addFolder('Federung');
-  susp.add(v, 'suspensionFrequency', 0.6, 4, 0.05).name('Federfrequenz Hz');
-  susp.add(v, 'suspensionDamping', 0.05, 1.5, 0.01).name('Dämpfung');
+  const susp = gui.addFolder('Suspension');
+  susp.add(v, 'suspensionFrequency', 0.6, 4, 0.05).name('Spring frequency Hz');
+  susp.add(v, 'suspensionDamping', 0.05, 1.5, 0.01).name('Damping');
   susp.add(v, 'suspensionRestLength', 0.2, 0.8, 0.01);
   susp.add(v, 'antiRoll', 0, 30000, 100);
   susp.add(v, 'lateralForceLift', 0, 0.8, 0.01);
   susp.close();
 
-  const drive = gui.addFolder('Antrieb');
-  drive.add(v, 'maxSpeed', 10, 60, 0.5).name('Höchstgeschw. m/s');
+  const drive = gui.addFolder('Drive');
+  drive.add(v, 'maxSpeed', 10, 60, 0.5).name('Top speed m/s');
   drive.add(v, 'launchAccel', 4, 40, 0.5);
   drive.add(v, 'accelCurve', 0.5, 4, 0.05);
   drive.add(v, 'brakeDecel', 5, 50, 0.5);
@@ -41,9 +41,9 @@ export async function createDebugPanel(hooks: { onMassChange: () => void; onGrav
   drive.add(v, 'shiftDriveFactor', 0, 1, 0.01);
   drive.close();
 
-  const steer = gui.addFolder('Lenkung & Grip');
-  steer.add(v, 'steerAngleLow', 10, 50, 0.5).name('Einschlag 0 km/h °');
-  steer.add(v, 'steerAngleHigh', 3, 40, 0.5).name('Einschlag max °');
+  const steer = gui.addFolder('Steering & grip');
+  steer.add(v, 'steerAngleLow', 10, 50, 0.5).name('Steer angle 0 km/h °');
+  steer.add(v, 'steerAngleHigh', 3, 40, 0.5).name('Steer angle max °');
   steer.add(v, 'steerBuildTime', 0.01, 0.8, 0.01);
   steer.add(v, 'steerReturnTime', 0.01, 0.8, 0.01);
   steer.add(v, 'lateralStiffness', 5, 80, 1);
@@ -51,8 +51,8 @@ export async function createDebugPanel(hooks: { onMassChange: () => void; onGrav
   steer.add(v, 'rearGrip', 0.3, 3, 0.05);
   steer.close();
 
-  const drift = gui.addFolder('Drift & Luft');
-  drift.add(v, 'driftRearGrip', 0.1, 1, 0.01).name('Grip hinten Drift');
+  const drift = gui.addFolder('Drift & air');
+  drift.add(v, 'driftRearGrip', 0.1, 1, 0.01).name('Rear grip drifting');
   drift.add(v, 'driftMinSpeed', 2, 25, 0.5);
   drift.add(v, 'driftYawRate', 0, 5, 0.05);
   drift.add(v, 'driftYawGain', 0, 20, 0.1);
@@ -67,17 +67,17 @@ export async function createDebugPanel(hooks: { onMassChange: () => void; onGrav
   drift.add(v, 'airPitchStabilize', 0, 5, 0.05);
   drift.close();
 
-  const body = gui.addFolder('Karosserie (visuell)');
-  body.add(v, 'maxBodyRoll', 0, 20, 0.5).name('Max. Neigung °');
+  const body = gui.addFolder('Body (visual)');
+  body.add(v, 'maxBodyRoll', 0, 20, 0.5).name('Max body roll °');
   body.add(v, 'bodyRollPerAccel', 0, 3, 0.05);
   body.add(v, 'maxBodyPitch', 0, 12, 0.5);
   body.add(v, 'bodyPitchPerAccel', 0, 2, 0.05);
-  body.add(v, 'bodySwayFrequency', 0.5, 4, 0.05).name('Frequenz Hz');
-  body.add(v, 'bodySwayDamping', 0.05, 1.5, 0.01).name('Dämpfung');
+  body.add(v, 'bodySwayFrequency', 0.5, 4, 0.05).name('Frequency Hz');
+  body.add(v, 'bodySwayDamping', 0.05, 1.5, 0.01).name('Damping');
   body.add(v, 'bodyHeavePerAccel', 0, 0.02, 0.0005);
   body.close();
 
-  const cam = gui.addFolder('Kamera');
+  const cam = gui.addFolder('Camera');
   const c = cameraConfig;
   cam.add(c, 'distance', 2, 15, 0.1);
   cam.add(c, 'height', 0.5, 10, 0.1);
@@ -102,9 +102,9 @@ export async function createDebugPanel(hooks: { onMassChange: () => void; onGrav
   au.add(a, 'impactVolume', 0, 1.5, 0.01);
   au.close();
 
-  gui.add({ reset: hooks.onReset }, 'reset').name('Taxi zurücksetzen (R)');
+  gui.add({ reset: hooks.onReset }, 'reset').name('Reset taxi (R)');
   gui
     .add({ dump: () => console.log(JSON.stringify({ vehicleConfig, cameraConfig, audioConfig }, null, 2)) }, 'dump')
-    .name('Werte in Konsole ausgeben');
+    .name('Print values to console');
   return gui;
 }

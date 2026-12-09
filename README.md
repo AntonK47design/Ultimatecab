@@ -1,4 +1,4 @@
-# Yellow Rush (Arbeitstitel)
+# Taxi Mayhem
 
 3D-Arcade-Taxispiel im Low-Poly-Stil für Browser (Playgama, YouTube Playables), Handy zuerst.
 Vite + TypeScript, Three.js, Rapier (Raycast-Fahrzeug), eigene Web-Audio-Engine.
