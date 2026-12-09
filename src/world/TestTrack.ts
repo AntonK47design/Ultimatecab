@@ -2,12 +2,8 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import { palette } from '../config/palette';
-import { GROUP_PROP, GROUP_STATIC, tagCollider, type ImpactMaterial, type Surface } from './physics';
-
-interface Prop {
-  body: RAPIER.RigidBody;
-  mesh: THREE.Object3D;
-}
+import { Props } from './Props';
+import { GROUP_STATIC, tagCollider, type ImpactMaterial, type Surface } from './physics';
 
 const lambert = (color: number) => new THREE.MeshLambertMaterial({ color, flatShading: true });
 
@@ -16,13 +12,14 @@ const lambert = (color: number) => new THREE.MeshLambertMaterial({ color, flatSh
  * a long wall to scrape along, different road surfaces and bumps.
  */
 export class TestTrack {
-  private props: Prop[] = [];
+  readonly props: Props;
   private mats = new Map<number, THREE.Material>();
 
   constructor(
     private world: RAPIER.World,
     private scene: THREE.Scene,
   ) {
+    this.props = new Props(world, scene);
     this.build();
   }
 
@@ -91,91 +88,6 @@ export class TestTrack {
     const flat = new Float32Array(pts.flatMap((p) => [p.x, p.y, p.z]));
     const cd = RAPIER.ColliderDesc.convexHull(flat)!.setCollisionGroups(GROUP_STATIC).setFriction(0.6);
     tagCollider(this.world.createCollider(cd, body), { material: 'concrete', surface: 'asphalt' });
-  }
-
-  private dynamicProp(
-    mesh: THREE.Object3D,
-    collider: RAPIER.ColliderDesc,
-    pos: [number, number, number],
-    material: ImpactMaterial,
-    density: number,
-  ) {
-    const body = this.world.createRigidBody(
-      RAPIER.RigidBodyDesc.dynamic().setTranslation(...pos).setLinearDamping(0.1).setAngularDamping(0.3),
-    );
-    const c = this.world.createCollider(
-      collider.setDensity(density).setCollisionGroups(GROUP_PROP).setFriction(0.6).setRestitution(0.3),
-      body,
-    );
-    tagCollider(c, { material, isProp: true });
-    mesh.position.set(...pos);
-    this.scene.add(mesh);
-    this.props.push({ body, mesh });
-  }
-
-  private cone(x: number, z: number) {
-    const g = new THREE.Group();
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.75, 8), this.m(0xff7a2f));
-    g.add(cone);
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.2, 0.12, 8), this.m(0xffffff));
-    band.position.y = 0.05;
-    g.add(band);
-    const base = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.06, 0.6), this.m(0xff7a2f));
-    base.position.y = -0.36;
-    g.add(base);
-    this.dynamicProp(g, RAPIER.ColliderDesc.cone(0.375, 0.3), [x, 0.39, z], 'rubber', 40);
-  }
-
-  private crate(x: number, y: number, z: number, s = 1) {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), this.m(0xc08a4e));
-    const edge = new THREE.Mesh(new THREE.BoxGeometry(s * 1.02, s * 0.16, s * 1.02), this.m(0x8b5e34));
-    mesh.add(edge);
-    this.dynamicProp(mesh, RAPIER.ColliderDesc.cuboid(s / 2, s / 2, s / 2), [x, y, z], 'wood', 90);
-  }
-
-  private trashCan(x: number, z: number) {
-    const g = new THREE.Group();
-    g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.28, 0.9, 8), this.m(0x5f7f6a)));
-    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.08, 8), this.m(0x4c6957));
-    lid.position.y = 0.48;
-    g.add(lid);
-    this.dynamicProp(g, RAPIER.ColliderDesc.cylinder(0.46, 0.33), [x, 0.46, z], 'plastic', 60);
-  }
-
-  private hydrant(x: number, z: number) {
-    const g = new THREE.Group();
-    g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.2, 0.7, 8), this.m(0xd8413a)));
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.19, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), this.m(0xd8413a));
-    cap.position.y = 0.35;
-    g.add(cap);
-    const nub = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.5, 6), this.m(0xb8332d));
-    nub.rotation.z = Math.PI / 2;
-    nub.position.y = 0.1;
-    g.add(nub);
-    this.dynamicProp(g, RAPIER.ColliderDesc.cylinder(0.4, 0.2), [x, 0.4, z], 'hydrant', 900);
-  }
-
-  private sign(x: number, z: number) {
-    const g = new THREE.Group();
-    const pole = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.4, 0.08), this.m(palette.metal));
-    g.add(pole);
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.5, 0.04), this.m(palette.passenger));
-    plate.position.y = 0.95;
-    g.add(plate);
-    this.dynamicProp(g, RAPIER.ColliderDesc.cuboid(0.2, 1.2, 0.1), [x, 1.2, z], 'metal', 60);
-  }
-
-  private glassPanel(x: number, z: number) {
-    const g = new THREE.Group();
-    const glass = new THREE.Mesh(
-      new THREE.BoxGeometry(1.6, 1.8, 0.06),
-      new THREE.MeshLambertMaterial({ color: 0xbfe3ef, transparent: true, opacity: 0.55 }),
-    );
-    g.add(glass);
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.08, 0.1), this.m(palette.metal));
-    frame.position.y = 0.92;
-    g.add(frame);
-    this.dynamicProp(g, RAPIER.ColliderDesc.cuboid(0.8, 0.9, 0.05), [x, 0.92, z], 'glass', 120);
   }
 
   private stairs(x: number, z: number) {
@@ -265,39 +177,33 @@ export class TestTrack {
     for (let i = 0; i < 6; i++) this.staticBox([8, 0.14, 0.5], [-60, 0.07, 30 - i * 2.4], palette.line, 'concrete', 'asphalt');
 
     // cones slalom
-    for (let i = 0; i < 9; i++) this.cone(15 + (i % 2 ? 2.5 : -2.5), 0 - i * 7);
+    for (let i = 0; i < 9; i++) this.props.cone(15 + (i % 2 ? 2.5 : -2.5), 0 - i * 7);
     // cone gate
-    for (let i = 0; i < 6; i++) this.cone(-8 + i * 0.9, -20);
+    for (let i = 0; i < 6; i++) this.props.cone(-8 + i * 0.9, -20);
 
     // crate pyramid
     const cx = -15;
     const cz = -32;
     for (let row = 0; row < 3; row++) {
       for (let i = 0; i < 3 - row; i++) {
-        this.crate(cx + (i - (2 - row) / 2) * 1.05, 0.5 + row * 1.0, cz);
+        this.props.crate(cx + (i - (2 - row) / 2) * 1.05, 0.5 + row * 1.0, cz);
       }
     }
     // loose crates
-    this.crate(10, 0.5, -90);
-    this.crate(11.2, 0.5, -90);
-    this.crate(10.6, 1.5, -90);
+    this.props.crate(10, 0.5, -90);
+    this.props.crate(11.2, 0.5, -90);
+    this.props.crate(10.6, 1.5, -90);
 
     // street furniture along the scrape wall
-    for (let i = 0; i < 5; i++) this.trashCan(-42, -5 - i * 12);
-    for (let i = 0; i < 4; i++) this.hydrant(-40.5, -11 - i * 14);
-    for (let i = 0; i < 4; i++) this.sign(-8 + i * 5, 25);
-    this.glassPanel(8, 25);
-    this.glassPanel(-12, 12);
+    for (let i = 0; i < 5; i++) this.props.trashCan(-42, -5 - i * 12);
+    for (let i = 0; i < 4; i++) this.props.hydrant(-40.5, -11 - i * 14);
+    for (let i = 0; i < 4; i++) this.props.sign(-8 + i * 5, 25);
+    this.props.glassPanel(8, 25);
+    this.props.glassPanel(-12, 12);
   }
 
   /** Copy physics transforms of loose props into their meshes. */
   sync() {
-    for (const p of this.props) {
-      if (p.body.isSleeping()) continue;
-      const t = p.body.translation();
-      const r = p.body.rotation();
-      p.mesh.position.set(t.x, t.y, t.z);
-      p.mesh.quaternion.set(r.x, r.y, r.z, r.w);
-    }
+    this.props.sync();
   }
 }

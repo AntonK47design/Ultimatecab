@@ -1,0 +1,51 @@
+/** Round rules, money, tips, combos and passenger wishes – all gameplay numbers in one place. */
+export const rules = {
+  // --- round ---
+  startTime: 60, // s
+  deliveryTimeBase: 6, // s extra time per delivery ...
+  deliveryTimePerBlock: 1.3, // ... plus this per block of ride distance
+  deliveryTimeMax: 18,
+  continueSeconds: 20, // "Weiterfahren" (rewarded ad), once per round
+  lowTimeWarning: 10, // s – timer turns pink and ticks
+
+  // --- pickup / drop-off ---
+  stopSpeed: 10 / 3.6, // m/s ("unter etwa 10 km/h")
+  pickupRadius: 7, // m from the waiting passenger
+  dropRadius: 7.5, // m from the destination
+  boardTime: 0.6, // s boarding animation
+  waitingPassengers: 5,
+  minRideBlocks: 2,
+  maxRideBlocks: 7,
+
+  // --- fare ---
+  fareBase: 4,
+  farePerBlock: 2.5,
+  parSpeed: 12, // m/s used for the par time
+  parExtra: 6, // s
+  timeBonusPerSecond: 0.6, // $ per second faster than par
+
+  // --- stunt tips (paid at drop-off, only with a passenger aboard) ---
+  nearMissTip: 3,
+  nearMissDistance: 0.9, // m gap between taxi and car
+  nearMissMinSpeed: 10, // m/s
+  jumpMinAir: 0.45, // s
+  jumpTipBase: 2,
+  jumpTipPerSecond: 5,
+  driftMinTime: 0.9, // s
+  driftTipBase: 2,
+  driftTipPerSecond: 3,
+  comboStep: 0.25, // each combo level adds 25 % to stunt tips
+  comboTimeout: 7, // s without a stunt before the combo ends
+  comboBreakDeltaV: 4, // m/s impact that counts as a hard crash
+
+  // --- wishes ---
+  rushParFactor: 1.0, // rush countdown = par time × this
+  rushTip: 8, // base tip doubled with the stunt tips when on time
+  cakeTip: 35, // × remaining cake health
+  cakeDamagePerDeltaV: 0.09, // health lost per m/s of impact
+  cakeLandingDamage: 0.012, // per m/s landing speed above 4
+  partyMultiplier: 3,
+  wishWeights: { none: 1, rush: 1, cake: 1, party: 1 } as Record<string, number>,
+};
+
+export type Wish = 'none' | 'rush' | 'cake' | 'party';

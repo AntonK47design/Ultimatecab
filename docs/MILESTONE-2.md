@@ -1,0 +1,38 @@
+# Milestone 2 – Core loop
+
+Live: https://antonk47design.github.io/Ultimatecab/ (test track: `?track=test`, tuning panel: `?debug`)
+
+## What is in
+- **City**: 6 × 6 blocks with a road grid, raised sidewalks, buildings with window facades (one draw call),
+  a park, a plaza with ramps, hydrants, trash cans and pushable parked cars. Fictional street names.
+- **Passengers**: 5 people wait on the sidewalks with a turquoise sign (wish icon + ride length in blocks)
+  and wave when the taxi comes close. Stop next to them (< 10 km/h) to pick up.
+  Three wishes plus "just a ride":
+  - *In a hurry*: countdown on the card; on time = base tip + stunt tips doubled; late = half fare.
+  - *Cake*: crashes and hard landings damage the cake (gauge); tip scales with what is left.
+  - *Party*: every stunt tip × 3.
+- **Navigation**: 3D arrow above the taxi (turquoise = passenger, pink = destination), distance label,
+  pink light column at the destination.
+- **Payout**: fare by blocks + time bonus against par time + stunt tips + wish tip. Extra round time per delivery.
+- **Stunts and combo**: jump (airtime), drift (duration), near miss past parked cars. Each stunt raises
+  the combo (+25 % per level); it runs out after 7 s without a stunt, a hard crash breaks it.
+  Tips are only banked with a passenger aboard.
+- **Round**: 60 s start; timer turns pink, pulses and ticks under 10 s. Results with money, rides,
+  best tip, record highlight; local top 10 in localStorage.
+- **Screens**: start (logo, taxi in the city, Drive, Garage placeholder, Leaderboard, Settings),
+  pause (Resume, Restart, Settings, Main menu), results (Again, Continue +20 s, Double money), settings
+  (music, effects, vibration, graphics quality).
+- **Audio**: gibberish passenger voices (hail, destination, whee, scream, scold, cheer, ...), cash register,
+  combo blips, countdown ticks, cake splat, record jingle.
+- **Text**: Nunito (OFL) with tabular numbers, English/German strings in `src/ui/i18n.ts`.
+
+## Tuning
+All rules and money values: `src/config/rules.ts`. City layout: `src/config/city.ts`.
+
+## Deviations / notes
+- Combo timeout (7 s) added so the combo display ends on its own.
+- Rewarded ads are stubbed (`LocalPlatform.showRewardedAd` shows a 1.2 s fake break); real SDKs follow in M4.
+- No camera swing on delivery yet; confetti, cheer and cash sound instead.
+- Parked cars and props are not reset between rounds.
+- The music bus exists but there is no music track yet (planned with the audio milestone).
+- Measured: about 45–65 draw calls in the city.

@@ -1,44 +1,13 @@
 import type { Taxi } from '../vehicle/Taxi';
 import { t } from './i18n';
 
-/** Minimal milestone-1 UI: start hint, pause button/screen, rotate hint, debug stats. */
+/** Always-present overlays: rotate hint (portrait phones) and debug stats. */
 export class Overlay {
-  private hint: HTMLDivElement;
-  private pause: HTMLDivElement;
   private stats: HTMLDivElement | null = null;
   private statsTimer = 0;
 
-  constructor(onPauseClick: () => void) {
-    const touch = matchMedia('(pointer: coarse)').matches;
-    this.hint = el('div', 'start-hint', `
-      <div class="hint-title">${t('tapToStart')}</div>
-      <div class="hint-line">${t(touch ? 'controlsHintTouch' : 'controlsHint')}</div>
-      <div class="hint-line">${t(touch ? 'driftHintTouch' : 'driftHint')}</div>`);
-    const hide = () => {
-      this.hint.classList.add('fade');
-      window.removeEventListener('pointerdown', hide);
-      window.removeEventListener('keydown', hide);
-    };
-    window.addEventListener('pointerdown', hide);
-    window.addEventListener('keydown', hide);
-
-    const btn = el('button', 'pause-btn', '<span></span><span></span>');
-    btn.setAttribute('aria-label', t('paused'));
-    btn.addEventListener('pointerdown', (e) => {
-      e.stopPropagation();
-      onPauseClick();
-    });
-
-    this.pause = el('div', 'pause-screen hidden', `
-      <div class="pause-title">${t('paused')}</div>
-      <div class="hint-line">${t('resumeHint')}</div>`);
-    this.pause.addEventListener('pointerdown', () => onPauseClick());
-
+  constructor() {
     el('div', 'rotate-hint', `<div class="rotate-icon">⟳</div><div>${t('rotate')}</div>`);
-  }
-
-  showPause(p: boolean) {
-    this.pause.classList.toggle('hidden', !p);
   }
 
   enableStats() {
@@ -57,10 +26,10 @@ export class Overlay {
   }
 }
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, html: string) {
+export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, html: string, parent: HTMLElement = document.body) {
   const e = document.createElement(tag);
   e.className = cls;
   e.innerHTML = html;
-  document.body.appendChild(e);
+  parent.appendChild(e);
   return e;
 }

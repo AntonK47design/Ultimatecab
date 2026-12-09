@@ -20,6 +20,7 @@ export interface ColliderInfo {
   surface?: Surface;
   grip?: number;
   isProp?: boolean;
+  isCar?: boolean;
 }
 
 /** Collider handle → gameplay/audio info. */

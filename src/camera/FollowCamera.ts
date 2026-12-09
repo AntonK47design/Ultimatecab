@@ -36,6 +36,11 @@ export class FollowCamera {
     this.camera = new THREE.PerspectiveCamera(cfg.fovMin, aspect, 0.1, 400);
   }
 
+  /** Jump straight to the chase position on the next update (after a reset). */
+  snap() {
+    this.initialised = false;
+  }
+
   shake(impulse: number) {
     const amp = clamp(impulse * cfg.shakePerImpulse, 0, cfg.shakeMaxAmplitude);
     if (amp < this.shakeAmp * (this.shakeTime / Math.max(1e-3, this.shakeDuration))) return;

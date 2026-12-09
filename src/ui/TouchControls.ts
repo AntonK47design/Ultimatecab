@@ -12,6 +12,7 @@ export class TouchControls {
   private buttons = new Map<ButtonId, HTMLDivElement>();
   private pointers = new Map<number, ButtonId | null>();
   private visible = false;
+  private enabled = true;
 
   constructor(private input: Input) {
     this.root = document.createElement('div');
@@ -38,8 +39,19 @@ export class TouchControls {
   show() {
     if (this.visible) return;
     this.visible = true;
-    this.root.classList.remove('hidden');
+    this.root.classList.toggle('hidden', !this.enabled);
     document.body.classList.add('touch-ui');
+  }
+
+  /** Buttons only show while driving (not in menus). */
+  setEnabled(on: boolean) {
+    this.enabled = on;
+    this.root.classList.toggle('hidden', !(on && this.visible));
+    if (!on) {
+      this.pointers.clear();
+      this.input.setTouch({ left: false, right: false, gas: false, brake: false, horn: false });
+      for (const el of this.buttons.values()) el.classList.remove('pressed');
+    }
   }
 
   private hit(x: number, y: number): ButtonId | null {
@@ -54,7 +66,7 @@ export class TouchControls {
 
   private onDown(e: PointerEvent) {
     if (e.pointerType === 'touch') this.show();
-    if (!this.visible || e.pointerType === 'mouse') return;
+    if (!this.visible || !this.enabled || e.pointerType === 'mouse') return;
     const id = this.hit(e.clientX, e.clientY);
     if (!id) return;
     e.preventDefault();

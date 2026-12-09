@@ -1,26 +1,44 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { audioConfig } from '../config/audio';
+import { cityConfig } from '../config/city';
 import { gameConfig } from '../config/game';
 import { palette } from '../config/palette';
+import { rules } from '../config/rules';
 import { vehicleConfig } from '../config/vehicle';
 import { AudioEngine } from '../audio/AudioEngine';
+import { GameSfx } from '../audio/GameSfx';
 import { VehicleAudio } from '../audio/VehicleAudio';
+import { Voices, type VoiceLine } from '../audio/Voices';
 import { FollowCamera } from '../camera/FollowCamera';
+import { Confetti } from '../fx/Confetti';
 import { DriftEffects } from '../fx/DriftEffects';
 import { createDebugPanel, debugEnabled } from '../debug/DebugPanel';
-import { Input } from '../input/Input';
+import { Input, type InputState } from '../input/Input';
+import { PassengerManager, type Delivery, type Ride } from '../passengers/PassengerManager';
 import type { Platform } from '../platform/Platform';
+import { Hud } from '../ui/Hud';
+import { money, t } from '../ui/i18n';
 import { Overlay } from '../ui/Overlay';
+import { Screens } from '../ui/Screens';
 import { Speedometer } from '../ui/Speedometer';
 import { TouchControls } from '../ui/TouchControls';
 import { Taxi } from '../vehicle/Taxi';
+import { City } from '../world/City';
 import { colliderInfo } from '../world/physics';
+import { LightColumn, TargetArrow } from '../world/Targets';
 import { TestTrack } from '../world/TestTrack';
+import { Scores, type ScoreEntry } from './Scores';
+import { qualityPixelRatio, settings, vibrate } from './Settings';
+import { Stunts, type StuntEvent } from './Stunts';
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+const NO_INPUT: InputState = { left: false, right: false, gas: false, brake: false, horn: false };
+const BRAKE_INPUT: InputState = { ...NO_INPUT, brake: true };
 
-/** Milestone 1: drive-feel prototype on the test track. */
+type State = 'menu' | 'playing' | 'paused' | 'ended';
+
+/** Milestone 2: the core loop – city, passengers with wishes, tips, combo, timer, menus. */
 export class Game {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -28,20 +46,49 @@ export class Game {
   private events: RAPIER.EventQueue;
   private input = new Input();
   private taxi: Taxi;
-  private track: TestTrack;
+  private city: City | null = null;
+  private track: TestTrack | null = null;
   private cam: FollowCamera;
   private audio = new VehicleAudio();
-  private overlay: Overlay;
+  private sfx = new GameSfx();
+  private voices = new Voices();
+  private overlay = new Overlay();
+  private hud: Hud;
+  private screens: Screens;
   private fx: DriftEffects;
+  private confetti: Confetti;
+  private arrow: TargetArrow;
+  private column: LightColumn;
+  private passengers: PassengerManager | null = null;
+  private stunts: Stunts | null = null;
+  private touch: TouchControls;
   private speedo = new Speedometer();
+  private scores = new Scores();
   private chassisHandles: Set<number>;
+  private spawn: { x: number; y: number; z: number };
+  private spawnYaw = 0;
 
-  private paused = false;
+  state: State = 'menu';
+  private platformPaused = false;
   private accumulator = 0;
   private lastTime = performance.now();
   private scrape = 0;
   private contactCooldown = new Map<number, number>();
   private simTime = 0;
+  private menuAngle = 0.6;
+
+  // round
+  time = 0;
+  money = 0;
+  deliveries = 0;
+  private bestTip = 0;
+  private bestBefore = 0;
+  private continued = false;
+  private doubled = false;
+  private entry: ScoreEntry | null = null;
+  combo = 0;
+  private comboTimer = 0;
+  private hurryTimer = 0;
 
   // dynamic resolution
   private pixelRatio: number;
@@ -55,15 +102,14 @@ export class Game {
   ) {
     const lowEnd = (navigator.hardwareConcurrency ?? 8) <= 4;
     this.renderer = new THREE.WebGLRenderer({ antialias: !lowEnd, alpha: true, powerPreference: 'high-performance' });
-    this.pixelRatio = Math.min(window.devicePixelRatio, gameConfig.maxPixelRatio);
+    this.pixelRatio = Math.min(window.devicePixelRatio, this.maxPixelRatio());
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.setClearColor(0x000000, 0);
     container.appendChild(this.renderer.domElement);
 
     this.scene.fog = new THREE.Fog(palette.skyBottom, gameConfig.fogNear, gameConfig.fogFar);
-    const hemi = new THREE.HemisphereLight(palette.skyTop, 0xb08f7a, 2.1);
-    this.scene.add(hemi);
+    this.scene.add(new THREE.HemisphereLight(palette.skyTop, 0xb08f7a, 2.1));
     const sun = new THREE.DirectionalLight(0xffdcae, 2.6);
     sun.position.set(-40, 50, 60); // low golden-hour sun
     this.scene.add(sun);
@@ -72,22 +118,60 @@ export class Game {
     this.world.timestep = 1 / gameConfig.physicsHz;
     this.events = new RAPIER.EventQueue(true);
 
-    this.track = new TestTrack(this.world, this.scene);
-    this.taxi = new Taxi(this.world, this.scene, gameConfig.spawn);
+    const testTrack = new URLSearchParams(location.search).get('track') === 'test';
+    if (testTrack) {
+      this.track = new TestTrack(this.world, this.scene);
+      this.spawn = gameConfig.spawn;
+    } else {
+      this.city = new City(this.world, this.scene);
+      const s = cityConfig.spawnRoad;
+      this.spawn = { x: s.x, y: 1.4, z: s.z };
+      this.spawnYaw = s.yaw;
+    }
+
+    this.taxi = new Taxi(this.world, this.scene, this.spawn);
+    this.taxi.reset(this.spawn, this.spawnYaw);
     this.chassisHandles = new Set(this.taxi.colliders.map((c) => c.handle));
     this.taxi.onLanding = (vy, air) => this.onLanding(vy, air);
     this.fx = new DriftEffects(this.scene, this.taxi.wheels.length);
+    this.confetti = new Confetti(this.scene);
+    this.arrow = new TargetArrow(this.scene);
+    this.arrow.setMode('none');
+    this.column = new LightColumn(this.scene);
+
+    if (this.city) {
+      this.passengers = new PassengerManager(this.scene, this.city, {
+        onBoard: (r) => this.onBoard(r),
+        onDeliver: (d, at) => this.onDeliver(d, at),
+        onRushLate: (r) => this.onRushLate(r),
+      });
+      this.passengers.reset(this.taxi.position);
+      this.stunts = new Stunts(this.city.cars.cars);
+      this.stunts.onStunt = (e) => this.onStunt(e);
+    }
 
     this.cam = new FollowCamera(window.innerWidth / window.innerHeight, this.world);
-    new TouchControls(this.input);
-    this.overlay = new Overlay(() => this.togglePause());
+    this.touch = new TouchControls(this.input);
+    this.hud = new Hud(() => this.togglePause());
+    this.screens = new Screens(
+      {
+        play: () => this.startRound(),
+        restart: () => this.startRound(),
+        resume: () => this.resume(),
+        mainMenu: () => this.toMenu(),
+        continueAd: () => this.continueAd(),
+        doubleAd: () => this.doubleAd(),
+        qualityChanged: () => this.applyQuality(),
+      },
+      this.scores,
+    );
 
     this.input.onAction = (a) => {
       if (a === 'pause') this.togglePause();
-      if (a === 'reset') this.resetTaxi();
+      if (a === 'reset' && (debugEnabled || this.track)) this.resetTaxi();
     };
 
-    platform.onPauseChange((p) => this.setPaused(p, 'platform'));
+    platform.onPauseChange((p) => this.setPlatformPaused(p));
     platform.onAudioChange((on) => AudioEngine.instance.setPaused('platform-mute', !on));
 
     window.addEventListener('resize', () => this.onResize());
@@ -99,6 +183,13 @@ export class Game {
       });
       this.overlay.enableStats();
     }
+
+    if (this.track) {
+      // free drive on the test track: no round, no menu
+      this.state = 'playing';
+      this.hud.show(true);
+      this.touch.setEnabled(true);
+    } else this.toMenu();
   }
 
   start() {
@@ -107,23 +198,127 @@ export class Game {
     this.renderer.setAnimationLoop(() => this.frame());
   }
 
-  private resetTaxi() {
-    this.taxi.reset(gameConfig.spawn);
+  // ------------------------------------------------------------------ states
+  private toMenu() {
+    this.state = 'menu';
+    this.hud.show(false);
+    this.touch.setEnabled(false);
+    this.arrow.setMode('none');
+    this.column.show(null);
+    this.resetTaxi();
+    this.passengers?.reset(this.taxi.position);
+    this.screens.show('start');
+    AudioEngine.instance.setPaused('pause-user', false);
+  }
+
+  private startRound() {
+    this.resetTaxi();
+    this.passengers?.reset(this.taxi.position);
+    this.stunts?.reset();
+    this.time = rules.startTime;
+    this.money = 0;
+    this.deliveries = 0;
+    this.bestTip = 0;
+    this.continued = false;
+    this.doubled = false;
+    this.entry = null;
+    this.bestBefore = this.scores.best;
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.column.show(null);
+    this.hud.reset(0, this.time);
+    this.hud.show(true);
+    this.touch.setEnabled(true);
+    this.state = 'playing';
+    AudioEngine.instance.setPaused('pause-user', false);
+    this.lastTime = performance.now();
+  }
+
+  private endRound() {
+    this.state = 'ended';
+    this.time = 0;
+    this.hud.setTime(0, true);
+    this.hud.show(false);
+    this.touch.setEnabled(false);
+    this.arrow.setMode('none');
+    this.sfx.roundEnd();
+    vibrate([80, 60, 80]);
+    if (this.entry) this.scores.update(this.entry, this.money);
+    else this.entry = this.scores.add(this.money, this.deliveries);
+    const record = this.money > this.bestBefore && this.money > 0;
+    if (record) setTimeout(() => this.sfx.record(), 700);
+    this.screens.showResults({
+      money: this.money,
+      deliveries: this.deliveries,
+      bestTip: this.bestTip,
+      record,
+      canContinue: !this.continued && this.platform.hasRewardedAds,
+      canDouble: !this.doubled && this.platform.hasRewardedAds,
+      entry: this.entry,
+    });
+  }
+
+  private async continueAd() {
+    const ok = await this.platform.showRewardedAd();
+    if (!ok) return false;
+    this.continued = true;
+    this.time = rules.continueSeconds;
+    this.hud.setTime(this.time, false);
+    this.hud.timeBonus(rules.continueSeconds);
+    this.hud.show(true);
+    this.touch.setEnabled(true);
+    this.state = 'playing';
+    this.lastTime = performance.now();
+    return true;
+  }
+
+  private async doubleAd() {
+    const ok = await this.platform.showRewardedAd();
+    if (!ok) return false;
+    this.doubled = true;
+    this.money *= 2;
+    if (this.entry) this.scores.update(this.entry, this.money);
+    this.sfx.cash();
+    return true;
   }
 
   private togglePause() {
-    this.setPaused(!this.paused, 'user');
+    if (this.state === 'playing') {
+      this.state = 'paused';
+      this.touch.setEnabled(false);
+      this.screens.show('pause');
+      AudioEngine.instance.setPaused('pause-user', true);
+    } else if (this.state === 'paused' && this.screens.name === 'pause') {
+      this.screens.hide();
+      this.resume();
+    }
   }
 
-  private setPaused(p: boolean, reason: string) {
-    this.paused = p;
-    this.overlay.showPause(p);
-    AudioEngine.instance.setPaused(`pause-${reason}`, p);
-    if (!p) {
-      // clear the other reason too when the user resumes
-      AudioEngine.instance.setPaused('pause-user', false);
-      this.lastTime = performance.now();
-    }
+  private resume() {
+    this.state = 'playing';
+    this.touch.setEnabled(true);
+    AudioEngine.instance.setPaused('pause-user', false);
+    this.lastTime = performance.now();
+  }
+
+  private setPlatformPaused(p: boolean) {
+    this.platformPaused = p;
+    AudioEngine.instance.setPaused('pause-platform', p);
+    if (!p) this.lastTime = performance.now();
+  }
+
+  private resetTaxi() {
+    this.taxi.reset(this.spawn, this.spawnYaw);
+    this.cam.snap();
+  }
+
+  private maxPixelRatio() {
+    return Math.min(gameConfig.maxPixelRatio, qualityPixelRatio[settings.quality]);
+  }
+
+  private applyQuality() {
+    this.pixelRatio = Math.min(window.devicePixelRatio, this.maxPixelRatio());
+    this.renderer.setPixelRatio(this.pixelRatio);
   }
 
   private onResize() {
@@ -134,11 +329,12 @@ export class Game {
     this.cam.camera.updateProjectionMatrix();
   }
 
+  // ------------------------------------------------------------------- frame
   private frame() {
     const now = performance.now();
     const frameDt = Math.min(0.1, (now - this.lastTime) / 1000);
     this.lastTime = now;
-    if (this.paused) {
+    if (this.platformPaused || this.state === 'paused') {
       this.renderer.render(this.scene, this.cam.camera);
       return;
     }
@@ -155,9 +351,23 @@ export class Game {
     const alpha = this.accumulator / step;
 
     this.taxi.render(alpha);
-    this.track.sync();
-    this.cam.update(frameDt, this.taxi);
+    this.track?.sync();
+    if (this.city) {
+      this.city.props.sync();
+      this.city.cars.sync();
+    }
+
+    if (this.state === 'menu') this.updateMenuCamera(frameDt);
+    else this.cam.update(frameDt, this.taxi);
+
+    if (this.state === 'playing') this.updateRound(frameDt);
+    this.passengers?.update(frameDt, this.taxi, this.cam.camera.position, this.state === 'playing');
+    this.updateTargets(frameDt);
+
     this.fx.update(frameDt, this.taxi, this.cam.camera, this.renderer.domElement.height);
+    this.confetti.update(frameDt);
+    this.column.update(frameDt);
+    this.hud.update(frameDt, this.cam.camera);
     this.updateAudio();
     AudioEngine.instance.updateListener(this.cam.camera);
     this.renderer.render(this.scene, this.cam.camera);
@@ -166,8 +376,82 @@ export class Game {
     this.overlay.updateStats(this.fpsSmoothed, this.taxi, this.renderer.info.render);
   }
 
+  /** Slow camera sway down the avenue behind the start screen, taxi in the right third. */
+  private updateMenuCamera(dt: number) {
+    this.menuAngle += dt * 0.25;
+    const c = this.cam.camera;
+    const p = this.taxi.renderPos;
+    const sway = Math.sin(this.menuAngle);
+    c.position.set(p.x - 4.5 + sway * 1.5, 2.6 + Math.sin(this.menuAngle * 0.6) * 0.4, p.z + 9);
+    c.lookAt(p.x - 3.2 + sway * 0.8, 1.6, p.z - 6);
+    this.cam.snap();
+  }
+
+  private updateRound(dt: number) {
+    if (!this.city) return;
+    // timer
+    const before = this.time;
+    this.time -= dt;
+    const low = this.time <= rules.lowTimeWarning;
+    if (low && Math.ceil(this.time) !== Math.ceil(before) && this.time > 0) this.sfx.tick(this.time <= 5);
+    this.hud.setTime(this.time, low);
+    if (this.time <= 0) {
+      this.endRound();
+      return;
+    }
+    // combo timeout
+    if (this.combo > 0) {
+      this.comboTimer -= dt;
+      if (this.comboTimer <= 0) this.combo = 0;
+    }
+    this.hud.setCombo(this.combo, this.comboTimer / rules.comboTimeout);
+    this.hud.setMoney(this.money);
+    this.updateCard(dt);
+  }
+
+  private updateCard(dt: number) {
+    const r = this.passengers?.ride;
+    if (!r) return;
+    switch (r.wish) {
+      case 'rush': {
+        const k = r.rushLeft / r.rushTotal;
+        this.hud.updateCard(k, r.late ? 'angry' : k < 0.35 ? 'worried' : 'happy', r.late ? t('late') : `${t('rush')} · ${Math.ceil(r.rushLeft)}s`);
+        this.hurryTimer -= dt;
+        if (!r.late && k < 0.4 && this.hurryTimer <= 0) {
+          this.hurryTimer = 5;
+          this.say('hurry', r);
+        }
+        break;
+      }
+      case 'cake':
+        this.hud.updateCard(r.cakeHealth, r.cakeHealth < 0.25 ? 'angry' : r.cakeHealth < 0.65 ? 'worried' : 'happy');
+        break;
+      case 'party':
+        this.hud.updateCard(Math.min(1, r.stuntTips / 30), 'happy', `${t('party')} · +${money(r.stuntTips)}`);
+        break;
+      default:
+        this.hud.updateCard(1, 'happy');
+    }
+  }
+
+  private updateTargets(dt: number) {
+    const target = this.state === 'playing' ? this.passengers?.target(this.taxi.renderPos) : null;
+    if (!target) {
+      this.arrow.setMode('none');
+      this.hud.setDistance(null, null, 'passenger', this.cam.camera);
+      return;
+    }
+    this.arrow.setMode(target.kind);
+    this.arrow.update(dt, this.taxi.renderPos, target.pos);
+    const d = Math.hypot(target.pos.x - this.taxi.renderPos.x, target.pos.z - this.taxi.renderPos.z);
+    const at = this.taxi.renderPos.clone();
+    at.y += 3.1;
+    this.hud.setDistance(d, at, target.kind, this.cam.camera);
+  }
+
+  // ----------------------------------------------------------------- physics
   private physicsStep(dt: number) {
-    const input = this.input.state;
+    const input = this.state === 'playing' ? this.input.state : this.state === 'ended' ? BRAKE_INPUT : NO_INPUT;
     this.taxi.step(dt, input);
     this.world.step(this.events);
     this.simTime += dt;
@@ -183,20 +467,28 @@ export class Game {
       this.onTaxiContact(other, e.totalForceMagnitude() * dt);
     });
 
-    // scraping along static geometry
+    // scraping along static geometry, touching parked cars
     let touching = false;
     for (const col of this.taxi.colliders) {
       this.world.contactPairsWith(col, (other) => {
-        if (touching) return;
         const info = colliderInfo(other.handle);
         if (!info || info.isProp) return;
         this.world.contactPair(col, other, (m) => {
-          for (let i = 0; i < m.numContacts(); i++) if (m.contactDist(i) < 0.05) touching = true;
+          for (let i = 0; i < m.numContacts(); i++)
+            if (m.contactDist(i) < 0.05) {
+              touching = true;
+              if (info.isCar) {
+                const parent = other.parent();
+                if (parent) this.stunts?.carTouched(parent.handle);
+              }
+            }
         });
       });
     }
     const target = touching ? clamp((this.taxi.speed - 1.5) / 14, 0, 1) : 0;
     this.scrape += (target - this.scrape) * (touching ? 0.5 : 0.15);
+
+    if (this.state === 'playing') this.stunts?.step(dt, this.taxi);
 
     // potholes / bumps
     if (this.taxi.airTime === 0 && this.taxi.maxCompressionVel > audioConfig.bumpMinCompressionVel) {
@@ -227,19 +519,120 @@ export class Game {
     this.cam.shake(Math.max(dv, intensity * 4));
     const local = new THREE.Vector3(Math.random() - 0.5, 0, Math.random() - 0.5).normalize();
     this.taxi.impactKick(Math.max(dv, intensity * 3), local);
+
+    if (!info.isProp && this.state === 'playing' && fresh && dv >= rules.comboBreakDeltaV) this.hardCrash(dv);
+  }
+
+  /** Hard crash: breaks the combo, hurts the cake, the passenger complains. */
+  private hardCrash(dv: number) {
+    vibrate(60);
+    if (this.combo >= 2) this.hud.popup('✕ ' + t('combo'), this.taxi.renderPos, 'bad');
+    this.combo = 0;
+    this.comboTimer = 0;
+    const r = this.passengers?.ride;
+    if (!r) return;
+    const lost = this.passengers!.damageCake(dv * rules.cakeDamagePerDeltaV);
+    if (lost > 0) {
+      this.sfx.cakeSplat();
+      this.say('ohno', r);
+      if (r.cakeHealth <= 0.05) this.hud.toast(t('cakeRuined'), 'bad');
+    } else this.say(r.wish === 'party' ? 'whee' : 'scream', r);
   }
 
   private onLanding(verticalSpeed: number, airTime: number) {
+    if (this.state === 'playing') this.stunts?.landing(airTime, this.taxi);
     if (verticalSpeed < audioConfig.landingMinSpeed) return;
     this.audio.suspension(clamp(verticalSpeed / 12, 0.2, 1));
     this.cam.shake(verticalSpeed * 0.6);
     this.taxi.landingKick(verticalSpeed);
-    void airTime;
+    const r = this.passengers?.ride;
+    if (r && this.state === 'playing' && verticalSpeed > 4) {
+      const lost = this.passengers!.damageCake((verticalSpeed - 4) * rules.cakeLandingDamage * 10);
+      if (lost > 0.01) this.sfx.cakeSplat();
+    }
   }
 
+  // ------------------------------------------------------------ game events
+  private say(line: VoiceLine, r: Ride) {
+    this.voices.say(line, r.look.voicePitch);
+  }
+
+  private onStunt(e: StuntEvent) {
+    if (this.state !== 'playing') return;
+    this.combo++;
+    this.comboTimer = rules.comboTimeout;
+    const mult = 1 + rules.comboStep * (this.combo - 1);
+    const r = this.passengers?.ride;
+    const party = r?.wish === 'party' ? rules.partyMultiplier : 1;
+    const tip = Math.max(1, Math.round(e.tip * mult * party));
+    const label = t(e.kind);
+    if (r) {
+      this.passengers!.addStuntTip(tip);
+      this.hud.popup(`+${money(tip)} ${label}`, e.at, party > 1 ? 'party' : '');
+      if (e.kind !== 'nearMiss' || Math.random() < 0.5) this.say(r.wish === 'party' || e.kind === 'jump' ? 'whee' : 'scream', r);
+    } else this.hud.popup(label, e.at, 'plain');
+    if (this.combo >= 2) this.sfx.combo(this.combo);
+    else this.sfx.tip();
+  }
+
+  private onBoard(r: Ride) {
+    this.sfx.pickup();
+    this.say('hail', r);
+    setTimeout(() => this.say('destination', r), 650);
+    this.hud.showCard(r.look, r.wish, r.dest.address);
+    this.hud.popup(r.dest.address, this.taxi.renderPos, 'speech');
+    this.hud.toast(t(r.wish), 'wish-' + r.wish, 1.4);
+    this.column.show(r.dest.pos);
+    this.hurryTimer = 3;
+    vibrate(25);
+  }
+
+  private onRushLate(r: Ride) {
+    this.sfx.late();
+    this.say('scold', r);
+    this.hud.toast(t('late'), 'bad');
+  }
+
+  private onDeliver(d: Delivery, at: THREE.Vector3) {
+    this.money += d.total;
+    this.time += d.extraTime;
+    this.deliveries++;
+    this.bestTip = Math.max(this.bestTip, d.stuntTips + d.wishTip);
+    this.hud.setMoney(this.money, d.total);
+    this.hud.timeBonus(d.extraTime);
+    this.hud.popup(`+${money(d.total)}`, at, 'fare');
+    this.hud.hideCard();
+    this.column.show(null);
+    this.confetti.burst(d.ride.dest.pos);
+    this.sfx.cash();
+    setTimeout(() => this.sfx.timeBonus(), 350);
+    vibrate([30, 40, 30]);
+
+    const r = d.ride;
+    let msg = '';
+    let good = true;
+    switch (r.wish) {
+      case 'rush':
+        msg = r.late ? t('late') : t('onTime');
+        good = !r.late;
+        break;
+      case 'cake':
+        msg = r.cakeHealth > 0.05 ? t('cakeSafe') : t('cakeRuined');
+        good = r.cakeHealth > 0.5;
+        break;
+      case 'party':
+        msg = t('partyTime');
+        good = d.stuntTips > 0;
+        break;
+    }
+    if (msg) this.hud.toast(`${msg}${d.wishTip > 0 ? ' +' + money(d.wishTip) : ''}`, good ? 'good' : 'bad');
+    this.say(good ? (Math.random() < 0.5 ? 'cheer' : 'thanks') : 'scold', r);
+  }
+
+  // ------------------------------------------------------------------- audio
   private updateAudio() {
     const t = this.taxi;
-    const input = this.input.state;
+    const input = this.state === 'playing' ? this.input.state : NO_INPUT;
     this.audio.update({
       rpm: t.gearbox.rpm,
       throttle: t.throttle,
@@ -258,7 +651,7 @@ export class Game {
   private updateResolution(dt: number) {
     const fps = 1 / Math.max(dt, 1e-3);
     this.fpsSmoothed += (fps - this.fpsSmoothed) * 0.05;
-    const max = Math.min(window.devicePixelRatio, gameConfig.maxPixelRatio);
+    const max = Math.min(window.devicePixelRatio, this.maxPixelRatio());
     if (this.fpsSmoothed < 50) {
       this.slowTime += dt;
       this.fastTime = 0;

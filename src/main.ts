@@ -1,4 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
+import '@fontsource/nunito/latin-700.css';
+import '@fontsource/nunito/latin-800.css';
+import '@fontsource/nunito/latin-900.css';
 import './style.css';
 import { Game } from './game/Game';
 import { LocalPlatform } from './platform/Platform';

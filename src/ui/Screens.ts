@@ -1,0 +1,230 @@
+import { AudioEngine } from '../audio/AudioEngine';
+import { GameSfx } from '../audio/GameSfx';
+import type { ScoreEntry, Scores } from '../game/Scores';
+import { saveSettings, settings, type Quality } from '../game/Settings';
+import { lang, money, t } from './i18n';
+import { el } from './Overlay';
+
+export interface ScreenHooks {
+  play(): void;
+  resume(): void;
+  restart(): void;
+  mainMenu(): void;
+  continueAd(): Promise<boolean>;
+  doubleAd(): Promise<boolean>;
+  qualityChanged(q: Quality): void;
+}
+
+export interface RoundResult {
+  money: number;
+  deliveries: number;
+  bestTip: number;
+  record: boolean;
+  canContinue: boolean;
+  canDouble: boolean;
+  entry: ScoreEntry;
+}
+
+type ScreenName = 'start' | 'pause' | 'results' | 'settings' | 'leaderboard' | 'garage' | 'none';
+
+const LOGO = `<div class="logo"><span class="logo-a">YELLOW</span><span class="logo-b">RUSH</span></div>`;
+
+/** Menu screens (HTML). Only one is visible at a time; settings/leaderboard/garage return to the previous one. */
+export class Screens {
+  private root: HTMLDivElement;
+  private current: ScreenName = 'none';
+  private previous: ScreenName = 'start';
+  private sfx = new GameSfx();
+  private result: RoundResult | null = null;
+  private busy = false;
+
+  constructor(
+    private hooks: ScreenHooks,
+    private scores: Scores,
+  ) {
+    this.root = el('div', 'screens hidden', '');
+    this.root.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
+      if (!btn || this.busy) return;
+      this.sfx.click();
+      void this.act(btn.dataset.act!, btn);
+    });
+    this.root.addEventListener('input', (e) => {
+      const inp = e.target as HTMLInputElement;
+      const v = Number(inp.value) / 100;
+      if (inp.name === 'music') AudioEngine.instance.setMusicVolume(v);
+      if (inp.name === 'sfx') {
+        AudioEngine.instance.setSfxVolume(v);
+      }
+    });
+    this.root.addEventListener('change', (e) => {
+      if ((e.target as HTMLInputElement).name === 'sfx') this.sfx.tip();
+    });
+  }
+
+  get name() {
+    return this.current;
+  }
+
+  private async act(a: string, btn: HTMLElement) {
+    switch (a) {
+      case 'play':
+        this.hide();
+        this.hooks.play();
+        break;
+      case 'resume':
+        this.hide();
+        this.hooks.resume();
+        break;
+      case 'restart':
+        this.hide();
+        this.hooks.restart();
+        break;
+      case 'menu':
+        this.hooks.mainMenu();
+        break;
+      case 'settings':
+      case 'leaderboard':
+      case 'garage':
+        this.previous = this.current;
+        this.show(a);
+        break;
+      case 'back':
+        this.show(this.previous);
+        break;
+      case 'vibration':
+        settings.vibration = !settings.vibration;
+        saveSettings();
+        this.show('settings');
+        break;
+      case 'quality':
+        settings.quality = btn.dataset.q as Quality;
+        saveSettings();
+        this.hooks.qualityChanged(settings.quality);
+        this.show('settings');
+        break;
+      case 'continue':
+        this.busy = true;
+        try {
+          if (await this.hooks.continueAd()) this.hide();
+        } finally {
+          this.busy = false;
+        }
+        break;
+      case 'double':
+        this.busy = true;
+        try {
+          if ((await this.hooks.doubleAd()) && this.result) {
+            this.result.money *= 2;
+            this.result.canDouble = false;
+            this.result.record = this.result.money >= this.scores.best && this.result.money > 0;
+            this.showResults(this.result);
+          }
+        } finally {
+          this.busy = false;
+        }
+        break;
+    }
+  }
+
+  hide() {
+    this.current = 'none';
+    this.root.classList.add('hidden');
+  }
+
+  showResults(r: RoundResult) {
+    this.result = r;
+    this.show('results');
+  }
+
+  show(name: ScreenName) {
+    this.current = name;
+    this.root.classList.toggle('hidden', name === 'none');
+    this.root.dataset.screen = name;
+    const touch = matchMedia('(pointer: coarse)').matches;
+    switch (name) {
+      case 'start':
+        this.root.innerHTML = `
+          <div class="panel start">
+            ${LOGO}
+            <button class="btn big" data-act="play">${t('drive')}</button>
+            <div class="row">
+              <button class="btn small" data-act="garage">${t('garage')}</button>
+              <button class="btn small" data-act="leaderboard">${t('leaderboard')}</button>
+              <button class="btn small" data-act="settings">${t('settings')}</button>
+            </div>
+            <div class="hint">${t('goal')}<br>${t(touch ? 'controlsHintTouch' : 'controlsHint')}<br>${t(touch ? 'driftHintTouch' : 'driftHint')}</div>
+            ${this.scores.best > 0 ? `<div class="best">${t('best')}: <b>${money(this.scores.best)}</b></div>` : ''}
+          </div>`;
+        break;
+      case 'pause':
+        this.root.innerHTML = `
+          <div class="panel">
+            <h1>${t('paused')}</h1>
+            <button class="btn big" data-act="resume">${t('resume')}</button>
+            <button class="btn" data-act="restart">${t('restart')}</button>
+            <button class="btn" data-act="settings">${t('settings')}</button>
+            <button class="btn" data-act="menu">${t('mainMenu')}</button>
+          </div>`;
+        break;
+      case 'results': {
+        const r = this.result!;
+        this.root.innerHTML = `
+          <div class="panel results">
+            <h1>${t('timeUp')}</h1>
+            ${r.record ? `<div class="record">${t('newRecord')}</div>` : ''}
+            <div class="result-money">${money(r.money)}</div>
+            <div class="result-stats">
+              <div><span>${t('deliveries')}</span><b>${r.deliveries}</b></div>
+              <div><span>${t('bestTip')}</span><b>${money(r.bestTip)}</b></div>
+              <div><span>${t('best')}</span><b>${money(Math.max(this.scores.best, r.money))}</b></div>
+            </div>
+            <button class="btn big" data-act="restart">${t('again')}</button>
+            <div class="row">
+              ${r.canContinue ? `<button class="btn ad" data-act="continue">▶ ${t('continueAd')}</button>` : ''}
+              ${r.canDouble && r.money > 0 ? `<button class="btn ad" data-act="double">▶ ${t('doubleAd')}</button>` : ''}
+            </div>
+            <button class="btn small" data-act="menu">${t('mainMenu')}</button>
+          </div>`;
+        break;
+      }
+      case 'settings': {
+        const a = AudioEngine.instance.settings;
+        const q = (k: Quality) => `<button class="seg ${settings.quality === k ? 'on' : ''}" data-act="quality" data-q="${k}">${t(k)}</button>`;
+        this.root.innerHTML = `
+          <div class="panel settings">
+            <h1>${t('settings')}</h1>
+            <label class="set"><span>${t('music')}</span><input type="range" name="music" min="0" max="100" value="${Math.round(a.music * 100)}"></label>
+            <label class="set"><span>${t('effects')}</span><input type="range" name="sfx" min="0" max="100" value="${Math.round(a.sfx * 100)}"></label>
+            <div class="set"><span>${t('vibration')}</span><button class="seg on-off ${settings.vibration ? 'on' : ''}" data-act="vibration">${t(settings.vibration ? 'on' : 'off')}</button></div>
+            <div class="set"><span>${t('quality')}</span><div class="segs">${q('low')}${q('medium')}${q('high')}</div></div>
+            <button class="btn" data-act="back">${t('back')}</button>
+          </div>`;
+        break;
+      }
+      case 'leaderboard': {
+        const fmt = new Intl.DateTimeFormat(lang, { day: '2-digit', month: '2-digit' });
+        const rows = this.scores.list
+          .map((e, i) => `<tr${e === this.result?.entry ? ' class="mine"' : ''}><td>${i + 1}.</td><td>${money(e.money)}</td><td>${e.deliveries} 🚕</td><td>${fmt.format(e.date)}</td></tr>`)
+          .join('');
+        this.root.innerHTML = `
+          <div class="panel">
+            <h1>${t('leaderboard')}</h1>
+            ${rows ? `<table class="scores">${rows}</table>` : `<p>${t('noScores')}</p>`}
+            <button class="btn" data-act="back">${t('back')}</button>
+          </div>`;
+        break;
+      }
+      case 'garage':
+        this.root.innerHTML = `
+          <div class="panel">
+            <h1>${t('garage')}</h1>
+            <p>${t('comingSoon')}</p>
+            <button class="btn" data-act="back">${t('back')}</button>
+          </div>`;
+        break;
+      case 'none':
+        break;
+    }
+  }
+}
