@@ -7,6 +7,8 @@ const strings = {
     resumeHint: 'Esc / P to continue',
     controlsHint: 'W/↑ gas · S/↓ brake & reverse · A/D steer · Space horn · R reset',
     driftHint: 'Drift: tap brake while steering at speed, keep the gas down',
+    controlsHintTouch: 'Left: steer · Right: GAS and BRAKE (hold BRAKE to reverse)',
+    driftHintTouch: 'Drift: steer, tap BRAKE, keep GAS down',
   },
   de: {
     rotate: 'Bitte Handy drehen',
@@ -15,6 +17,8 @@ const strings = {
     resumeHint: 'Esc / P zum Weiterfahren',
     controlsHint: 'W/↑ Gas · S/↓ Bremse & Rückwärts · A/D Lenken · Leertaste Hupe · R Zurücksetzen',
     driftHint: 'Drift: bei Tempo lenken und Bremse antippen, Gas halten',
+    controlsHintTouch: 'Links: Lenken · Rechts: GAS und BREMSE (BREMSE halten = rückwärts)',
+    driftHintTouch: 'Drift: lenken, BREMSE antippen, GAS halten',
   },
 } as const;
 

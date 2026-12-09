@@ -9,10 +9,11 @@ export class Overlay {
   private statsTimer = 0;
 
   constructor(onPauseClick: () => void) {
+    const touch = matchMedia('(pointer: coarse)').matches;
     this.hint = el('div', 'start-hint', `
       <div class="hint-title">${t('tapToStart')}</div>
-      <div class="hint-line">${t('controlsHint')}</div>
-      <div class="hint-line">${t('driftHint')}</div>`);
+      <div class="hint-line">${t(touch ? 'controlsHintTouch' : 'controlsHint')}</div>
+      <div class="hint-line">${t(touch ? 'driftHintTouch' : 'driftHint')}</div>`);
     const hide = () => {
       this.hint.classList.add('fade');
       window.removeEventListener('pointerdown', hide);

@@ -11,6 +11,7 @@ import { createDebugPanel, debugEnabled } from '../debug/DebugPanel';
 import { Input } from '../input/Input';
 import type { Platform } from '../platform/Platform';
 import { Overlay } from '../ui/Overlay';
+import { Speedometer } from '../ui/Speedometer';
 import { TouchControls } from '../ui/TouchControls';
 import { Taxi } from '../vehicle/Taxi';
 import { colliderInfo } from '../world/physics';
@@ -30,6 +31,7 @@ export class Game {
   private cam: FollowCamera;
   private audio = new VehicleAudio();
   private overlay: Overlay;
+  private speedo = new Speedometer();
   private chassisHandles: Set<number>;
 
   private paused = false;
@@ -156,6 +158,7 @@ export class Game {
     AudioEngine.instance.updateListener(this.cam.camera);
     this.renderer.render(this.scene, this.cam.camera);
     this.updateResolution(frameDt);
+    this.speedo.update(this.taxi.forwardSpeed, this.taxi.gearbox.rpm, this.taxi.gearbox.label);
     this.overlay.updateStats(this.fpsSmoothed, this.taxi, this.renderer.info.render);
   }
 

@@ -39,6 +39,7 @@ export class TouchControls {
     if (this.visible) return;
     this.visible = true;
     this.root.classList.remove('hidden');
+    document.body.classList.add('touch-ui');
   }
 
   private hit(x: number, y: number): ButtonId | null {
