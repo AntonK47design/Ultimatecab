@@ -13,30 +13,32 @@ Playgama braucht drei Formate:
 | portrait | 1080 × 1920 | 9:16 |
 
 ## Warum dieses Motiv klickt
-- **Ein klares Hauptmotiv:** das gelbe Taxi, groß, im Sprung, leicht schräg zur Kamera. Das ist auch als kleines Vorschaubild von 150 px noch erkennbar.
-- **Bewegung und Übermut:** Das Taxi fliegt über eine Rampe, Münzen und Geldscheine wirbeln, ein Fahrgast jubelt mit einer Torte im Arm. Das zeigt sofort: chaotisch, lustig, Geld verdienen.
-- **Starke Farben aus dem Spiel:** Taxi-Gelb, Pink und Türkis vor einem warmen Abendhimmel. Hoher Kontrast, keine düsteren Töne.
-- **Wiedererkennung:** der Low-Poly-Stil des Spiels, damit das Cover hält, was es verspricht.
-- **Freier Platz für das Logo:** oben, damit Logo und Taxi sich nicht überdecken.
+- **Ein klares Hauptmotiv:** das gelbe Taxi, riesig, mitten im Chaos. Auch als kleines Vorschaubild von 150 px noch erkennbar.
+- **Mayhem auf einen Blick:** Das Taxi fliegt schräg durch eine zerberstende Werbetafel. Darunter spritzt ein Hydrant, Pappkartons, Pylonen, Zeitungen, Hotdogs und Münzen fliegen durch die Luft, Reifenqualm und Funken. Ein Fahrgast schreit vor Begeisterung und hält eine wackelnde Torte. Passanten springen cartoonhaft zur Seite.
+- **Dynamik:** schiefe Kamera (Dutch Angle), Froschperspektive, Weitwinkel, Speed-Lines und Bewegungsunschärfe am Rand.
+- **Starke Farben aus dem Spiel:** Taxi-Gelb, Pink und Türkis, hoher Kontrast.
+- **Lustig statt brutal:** Chaos mit Gegenständen, niemand wird verletzt (Playgama 4.1.1).
+- **Wiedererkennung:** der Low-Poly-Stil des Spiels.
+- **Freier Platz für das Logo** oben.
 
 ## Basis-Prompt (landscape, 16:9)
 ```
-Low-poly 3D video game key art, a chunky bright yellow retro New York style taxi cab jumping high through the air off a wooden ramp, three-quarter front view, tilted dynamically towards the camera, filling the right half of the image. A cheerful cartoon passenger leans out of the rear window, laughing and holding a pink birthday cake that is just about to slide off. Gold coins and green dollar bills burst out behind the car, small sparks and motion streaks. Below: a busy stylised city crossing with low-poly brownstone and skyscraper buildings, glowing fictional neon billboards in hot pink and teal, string lights across the street, a few low-poly pedestrians jumping out of the way, cartoon-style. Warm golden-hour sky with soft pink clouds, sun behind the buildings creating rim light on the taxi. Flat-shaded polygons, toy-like, clean chunky shapes, saturated colours: taxi yellow #FFC21A, hot pink #FF3D7F, teal #1FD1C1. High contrast, crisp edges, playful and energetic, mobile game cover, empty sky area at the top left for a logo, no text, no letters, no logos.
+Explosive low-poly 3D video game key art, pure chaos and mayhem. A chunky bright yellow retro New York style taxi cab bursts through a giant neon billboard and flies diagonally towards the camera in a dramatic dutch angle, all four wheels in the air, tyre smoke trailing behind, sparks shooting from the underbody, shattered low-poly billboard pieces and glowing neon fragments raining down. The cab's rear door is half open, a cartoon passenger screams with joy, hair blown back, clutching a wobbling pink birthday cake with frosting flying off. Below on the street: a knocked-over fire hydrant shooting a huge water fountain, traffic cones, cardboard boxes, newspapers, hot dogs, gold coins and dollar bills exploding through the air, a hot dog cart spinning, cartoon pedestrians diving out of the way unharmed with comic surprised faces, other cars swerving with skid marks. Stylised low-poly city crossing with skyscrapers, brownstones and pink and teal neon signs. Warm golden-hour sky, strong rim light on the taxi. Wide-angle low camera, speed lines and motion blur at the edges, freeze-frame action moment. Flat-shaded polygons, toy-like chunky shapes, saturated taxi yellow #FFC21A, hot pink #FF3D7F, teal #1FD1C1, very high contrast, funny and over the top, empty sky area at the top left for a logo, no text, no letters, no logos.
 ```
 
 ## Square (1:1)
 ```
-Low-poly 3D mobile game icon art, a chunky bright yellow retro taxi cab flying towards the camera over a ramp, big and centred, taking up most of the frame, slight fish-eye perspective. A happy cartoon passenger waves from the window holding a pink birthday cake, gold coins and dollar bills flying around the car. Blurred low-poly city street with pink and teal neon signs in the background, warm sunset sky. Flat-shaded polygons, toy-like, saturated yellow, hot pink and teal, strong rim light, high contrast, simple readable silhouette, space at the top for a logo, no text, no letters, no logos.
+Explosive low-poly 3D game icon art, a chunky bright yellow retro taxi cab flying straight at the camera out of an exploding cloud of cardboard boxes, traffic cones and dollar bills, slight fish-eye, dutch angle, tyre smoke and sparks, the cab fills most of the frame. A cartoon passenger leans out screaming with joy, a pink birthday cake flying off its plate. A fire hydrant water fountain and neon signs in the blurred background. Flat-shaded polygons, toy-like, saturated yellow, hot pink and teal, strong rim light, very high contrast, simple readable silhouette, funny chaos, space at the top for a logo, no text, no letters, no logos.
 ```
 
 ## Portrait (9:16)
 ```
-Vertical low-poly 3D video game poster, a chunky bright yellow retro taxi cab leaping off a ramp in the lower half of the image, seen from below at a dramatic angle, a cheerful cartoon passenger holding a pink birthday cake leaning out of the window, gold coins and dollar bills exploding upward. Tall stylised low-poly skyscrapers and brownstones rising on both sides, glowing fictional neon billboards in hot pink and teal, string lights across the street, low-poly pedestrians jumping aside. Warm golden-hour sky. Flat-shaded polygons, toy-like, saturated taxi yellow, hot pink and teal, high contrast, energetic and funny, clear empty sky in the top third for a logo, no text, no letters, no logos.
+Vertical explosive low-poly 3D video game poster, pure mayhem. A chunky bright yellow retro taxi cab launches off a ramp made of a toppled newspaper stand and flies upwards through the frame, seen from far below in a dramatic worm's-eye view with a strong dutch angle, tyre smoke, sparks, shattered neon billboard pieces raining down. A cartoon passenger screams with joy holding a pink birthday cake, frosting flying. Gold coins, dollar bills, hot dogs, traffic cones and cardboard boxes explode around the car, a fire hydrant shoots a water fountain, cartoon pedestrians dive out of the way unharmed. Tall stylised skyscrapers and brownstones lean in from both sides, pink and teal neon signs, string lights snapping. Warm golden-hour sky. Speed lines, motion blur at the edges. Flat-shaded polygons, toy-like, saturated taxi yellow, hot pink and teal, very high contrast, funny and over the top, clear empty sky in the top third for a logo, no text, no letters, no logos.
 ```
 
 ## Negativ-Prompt (falls der Generator einen hat)
 ```
-text, letters, words, watermark, signature, logo, brand names, real car brands, realistic photo, dark, gloomy, night, blood, injury, violence, crash victims, guns, green arrow, colored rings, blurry, low contrast, cluttered, extra wheels, deformed car
+text, letters, words, watermark, signature, logo, brand names, real car brands, realistic photo, dark, gloomy, night, blood, injury, hurt people, fire, explosion with flames, weapons, police, green arrow, colored rings, static pose, calm scene, empty street, low contrast, extra wheels, deformed car
 ```
 
 ## Midjourney-Varianten
