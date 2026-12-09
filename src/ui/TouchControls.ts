@@ -1,3 +1,4 @@
+import { device } from '../platform/device';
 import type { Input, InputState } from '../input/Input';
 
 type ButtonId = 'left' | 'right' | 'gas' | 'brake';
@@ -33,7 +34,7 @@ export class TouchControls {
     window.addEventListener('pointerup', (e) => this.onUp(e), opts);
     window.addEventListener('pointercancel', (e) => this.onUp(e), opts);
 
-    if (matchMedia('(pointer: coarse)').matches) this.show();
+    if (device.touch) this.show();
   }
 
   show() {
@@ -65,7 +66,6 @@ export class TouchControls {
   }
 
   private onDown(e: PointerEvent) {
-    if (e.pointerType === 'touch') this.show();
     if (!this.visible || !this.enabled || e.pointerType === 'mouse') return;
     const id = this.hit(e.clientX, e.clientY);
     if (!id) return;

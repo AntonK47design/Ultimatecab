@@ -6,6 +6,7 @@ export const rules = {
   deliveryTimeBase: 6, // s extra time per delivery ...
   deliveryTimePerBlock: 1.3, // ... plus this per block of ride distance
   deliveryTimeMax: 18,
+  interstitialEveryRounds: 2, // interstitial when leaving the results of every 2nd round (the SDK also limits frequency)
   continueSeconds: 20, // "Weiterfahren" (rewarded ad), once per round
   lowTimeWarning: 10, // s – timer turns pink and ticks
 

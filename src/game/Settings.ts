@@ -1,3 +1,5 @@
+import { Save } from './Save';
+
 export type Quality = 'low' | 'medium' | 'high';
 
 export interface GameSettings {
@@ -7,26 +9,17 @@ export interface GameSettings {
   roundMinutes: number;
 }
 
-const KEY = 'yellowrush.settings';
+/** Game settings other than audio (audio volumes live in AudioEngine). Filled from the save at startup. */
+export const settings: GameSettings = { roundMinutes: 1, vibration: true, quality: (navigator.hardwareConcurrency ?? 8) <= 4 ? 'medium' : 'high' };
 
-function load(): GameSettings {
-  const def: GameSettings = { roundMinutes: 1, vibration: true, quality: (navigator.hardwareConcurrency ?? 8) <= 4 ? 'medium' : 'high' };
-  try {
-    return { ...def, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
-  } catch {
-    return def;
-  }
+/** Apply saved settings (called once after the save is loaded). */
+export function loadSettings() {
+  const saved = Save.get<Partial<GameSettings>>('settings');
+  if (saved && typeof saved === 'object') Object.assign(settings, saved);
 }
 
-/** Game settings other than audio (audio volumes live in AudioEngine). */
-export const settings = load();
-
 export function saveSettings() {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(settings));
-  } catch {
-    /* storage may be blocked */
-  }
+  Save.write({ settings: { ...settings } });
 }
 
 export function vibrate(pattern: number | number[]) {

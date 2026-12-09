@@ -255,3 +255,16 @@ body:not(.playing) .speedo { display: none; }
 
 .minutes { display: flex; align-items: center; gap: calc(var(--u) * 0.12); font-weight: 800; font-size: calc(var(--u) * 0.17); margin: calc(var(--u) * 0.08) 0; }
 .minutes .seg { min-height: 32px; padding: 4px calc(var(--u) * 0.12); }
+
+/* ---------- sound on/off (left of the pause button) ---------- */
+.mute-btn {
+  position: fixed; top: calc(var(--edge) + var(--safe-t)); right: calc(var(--edge) + var(--safe-r) + max(44px, calc(var(--u) * 0.55)) + 10px);
+  width: max(40px, calc(var(--u) * 0.48)); height: max(40px, calc(var(--u) * 0.48)); border-radius: 50%; border: none; z-index: 30;
+  background: rgba(255, 255, 255, 0.92); box-shadow: 0 calc(var(--u) * 0.04) 0 rgba(0, 0, 0, 0.18);
+  display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0;
+}
+.mute-btn svg { width: 58%; height: 58%; fill: var(--ink); stroke: var(--ink); }
+.mute-btn.off { background: #e5dfd6; }
+.mute-btn:active { transform: translateY(2px); }
+.hud-toast.tutorial { font-size: calc(var(--u) * 0.2); }
+.panel.start .minutes > span { color: #fff; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35); }

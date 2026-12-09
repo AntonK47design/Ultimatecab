@@ -69,8 +69,7 @@ export class Input {
       case 'Space':
         k.horn = down;
         break;
-      case 'Escape':
-      case 'KeyP':
+      case 'KeyP': // not Esc: browsers reserve it for leaving full screen
         if (down && !e.repeat) this.onAction('pause');
         break;
       case 'KeyR':

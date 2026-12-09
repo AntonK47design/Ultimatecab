@@ -5,6 +5,7 @@ import { rules } from '../config/rules';
 import { saveSettings, settings, type Quality } from '../game/Settings';
 import { lang, money, t } from './i18n';
 import { el } from './Overlay';
+import { device } from '../platform/device';
 
 export interface ScreenHooks {
   play(): void;
@@ -59,7 +60,9 @@ export class Screens {
       }
     });
     this.root.addEventListener('change', (e) => {
-      if ((e.target as HTMLInputElement).name === 'sfx') this.sfx.tip();
+      const name = (e.target as HTMLInputElement).name;
+      if (name === 'sfx') this.sfx.tip();
+      if (name === 'sfx' || name === 'music') AudioEngine.instance.persist();
     });
   }
 
@@ -147,7 +150,7 @@ export class Screens {
     this.current = name;
     this.root.classList.toggle('hidden', name === 'none');
     this.root.dataset.screen = name;
-    const touch = matchMedia('(pointer: coarse)').matches;
+    const touch = device.touch;
     const best = this.scores.best(settings.roundMinutes);
     const minutes = `<div class="minutes"><span>${t('roundLength')}</span><div class="segs">${rules.roundMinutes
       .map((m) => `<button class="seg ${settings.roundMinutes === m ? 'on' : ''}" data-act="minutes" data-m="${m}">${m} ${t('min')}</button>`)

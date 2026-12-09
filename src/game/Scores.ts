@@ -1,3 +1,5 @@
+import { Save } from './Save';
+
 export interface ScoreEntry {
   money: number;
   deliveries: number;
@@ -6,7 +8,6 @@ export interface ScoreEntry {
   minutes?: number;
 }
 
-const KEY = 'yellowrush.scores';
 const MAX = 10;
 
 /** Local highscore lists: top 10 by money for each round length. */
@@ -14,12 +15,8 @@ export class Scores {
   list: ScoreEntry[] = [];
 
   constructor() {
-    try {
-      const raw = JSON.parse(localStorage.getItem(KEY) ?? '[]');
-      if (Array.isArray(raw)) this.list = raw.filter((e) => typeof e?.money === 'number');
-    } catch {
-      this.list = [];
-    }
+    const raw = Save.get<ScoreEntry[]>('scores');
+    if (Array.isArray(raw)) this.list = raw.filter((e) => typeof e?.money === 'number');
   }
 
   /** top 10 for one round length */
@@ -52,10 +49,6 @@ export class Scores {
       kept.set(e.minutes ?? 1, n);
       return n <= MAX;
     });
-    try {
-      localStorage.setItem(KEY, JSON.stringify(this.list));
-    } catch {
-      /* storage may be blocked */
-    }
+    Save.write({ scores: this.list });
   }
 }

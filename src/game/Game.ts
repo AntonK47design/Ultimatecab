@@ -11,6 +11,8 @@ import { GameSfx } from '../audio/GameSfx';
 import { VehicleAudio } from '../audio/VehicleAudio';
 import { Voices, type VoiceLine } from '../audio/Voices';
 import { Music } from '../audio/Music';
+import { MuteButton } from '../ui/MuteButton';
+import { Tutorial } from './Tutorial';
 import { Ambience } from '../audio/Ambience';
 import { FollowCamera } from '../camera/FollowCamera';
 import { Confetti } from '../fx/Confetti';
@@ -82,6 +84,9 @@ export class Game {
 
   state: State = 'menu';
   private platformPaused = false;
+  private readySent = false;
+  private roundsPlayed = 0;
+  private tutorial = new Tutorial();
   private accumulator = 0;
   private lastTime = performance.now();
   private scrape = 0;
@@ -180,9 +185,15 @@ export class Game {
     this.screens = new Screens(
       {
         play: () => this.startRound(),
-        restart: () => this.startRound(),
+        restart: () => {
+          this.maybeInterstitial();
+          this.startRound();
+        },
         resume: () => this.resume(),
-        mainMenu: () => this.toMenu(),
+        mainMenu: () => {
+          this.maybeInterstitial();
+          this.toMenu();
+        },
         continueAd: () => this.continueAd(),
         doubleAd: () => this.doubleAd(),
         qualityChanged: () => this.applyQuality(),
@@ -196,7 +207,10 @@ export class Game {
     };
 
     platform.onPauseChange((p) => this.setPlatformPaused(p));
+    // platform audio state: apply the current value at startup, then follow its events
+    AudioEngine.instance.setPaused('platform-mute', !platform.audioEnabled);
     platform.onAudioChange((on) => AudioEngine.instance.setPaused('platform-mute', !on));
+    new MuteButton();
 
     window.addEventListener('resize', () => this.onResize());
     if (debugEnabled) {
@@ -217,9 +231,21 @@ export class Game {
   }
 
   start() {
-    this.platform.gameReady();
     this.lastTime = performance.now();
-    this.renderer.setAnimationLoop(() => this.frame());
+    this.renderer.setAnimationLoop(() => {
+      this.frame();
+      // game_ready once the first playable frame is on screen
+      if (!this.readySent) {
+        this.readySent = true;
+        requestAnimationFrame(() => this.platform.gameReady());
+      }
+    });
+  }
+
+  /** Interstitial at a natural pause (leaving the results screen), after every second round. */
+  private maybeInterstitial() {
+    if (this.state !== 'ended') return;
+    if (this.roundsPlayed % rules.interstitialEveryRounds === 0) this.platform.showInterstitial('round_end');
   }
 
   // ------------------------------------------------------------------ states
@@ -256,9 +282,13 @@ export class Game {
     this.state = 'playing';
     AudioEngine.instance.setPaused('pause-user', false);
     this.lastTime = performance.now();
+    this.platform.message('level_started');
+    this.tutorial.start(this.hud);
   }
 
   private endRound() {
+    this.roundsPlayed++;
+    this.platform.message('level_completed');
     this.state = 'ended';
     this.time = 0;
     this.hud.setTime(0, true);
@@ -271,6 +301,7 @@ export class Game {
     else this.entry = this.scores.add(this.money, this.deliveries, settings.roundMinutes);
     const record = this.money > this.bestBefore && this.money > 0;
     if (record) setTimeout(() => this.sfx.record(), 700);
+    this.submitScore();
     this.screens.showResults({
       money: this.money,
       deliveries: this.deliveries,
@@ -283,7 +314,7 @@ export class Game {
   }
 
   private async continueAd() {
-    const ok = await this.platform.showRewardedAd();
+    const ok = await this.platform.showRewardedAd('continue');
     if (!ok) return false;
     this.continued = true;
     this.time = rules.continueSeconds;
@@ -297,13 +328,19 @@ export class Game {
   }
 
   private async doubleAd() {
-    const ok = await this.platform.showRewardedAd();
+    const ok = await this.platform.showRewardedAd('double');
     if (!ok) return false;
     this.doubled = true;
     this.money *= 2;
     if (this.entry) this.scores.update(this.entry, this.money);
+    this.submitScore();
     this.sfx.cash();
     return true;
+  }
+
+  /** Platform leaderboard (YouTube, Yandex, ...): one board per round length. */
+  private submitScore() {
+    if (this.money > 0) this.platform.submitScore(`money_${settings.roundMinutes}min`, this.money);
   }
 
   private togglePause() {
@@ -312,6 +349,7 @@ export class Game {
       this.touch.setEnabled(false);
       this.screens.show('pause');
       AudioEngine.instance.setPaused('pause-user', true);
+      this.platform.message('level_paused');
     } else if (this.state === 'paused' && this.screens.name === 'pause') {
       this.screens.hide();
       this.resume();
@@ -319,6 +357,7 @@ export class Game {
   }
 
   private resume() {
+    this.platform.message('level_resumed');
     this.state = 'playing';
     this.touch.setEnabled(true);
     AudioEngine.instance.setPaused('pause-user', false);
@@ -435,6 +474,7 @@ export class Game {
 
   private updateRound(dt: number) {
     if (!this.city) return;
+    if (this.passengers) this.tutorial.update(dt, this.passengers.target(this.taxi.position), this.taxi.position);
     // timer
     const before = this.time;
     this.time -= dt;
@@ -667,6 +707,7 @@ export class Game {
   }
 
   private onDeliver(d: Delivery, at: THREE.Vector3) {
+    this.tutorial.delivered();
     this.money += d.total;
     this.time += d.extraTime;
     this.deliveries++;

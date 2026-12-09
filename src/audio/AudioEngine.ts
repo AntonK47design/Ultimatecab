@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { audioConfig as cfg } from '../config/audio';
+import { Save } from '../game/Save';
 
 export type BusName = 'vehicle' | 'sfx' | 'voice' | 'music' | 'ambience';
-
-const SETTINGS_KEY = 'yellowrush.audio';
 
 interface AudioSettings {
   music: number;
   sfx: number;
+  /** player's mute button */
+  muted: boolean;
 }
 
 /**
@@ -74,7 +75,7 @@ export class AudioEngine {
     comp.attack.value = 0.004;
     comp.release.value = 0.2;
     this.master = ctx.createGain();
-    this.master.gain.value = cfg.masterVolume;
+    this.master.gain.value = this.settings.muted ? 0 : cfg.masterVolume;
     this.master.connect(comp).connect(ctx.destination);
 
     this.fxGroup = ctx.createGain();
@@ -169,16 +170,30 @@ export class AudioEngine {
     }
   }
 
+  /** Volume sliders change live; `persist()` saves once the slider is released. */
   setMusicVolume(v: number) {
     this.settings.music = v;
     if (this.ctx) this.buses.music.gain.setTargetAtTime(cfg.busMusic * v, this.ctx.currentTime, 0.05);
+  }
+
+  persist() {
+    saveSettings(this.settings);
+  }
+
+  get muted() {
+    return this.settings.muted;
+  }
+
+  /** The player's mute button (saved). */
+  setMuted(m: boolean) {
+    this.settings.muted = m;
+    if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : cfg.masterVolume, this.ctx.currentTime, 0.03);
     saveSettings(this.settings);
   }
 
   setSfxVolume(v: number) {
     this.settings.sfx = v;
     if (this.ctx) this.fxGroup.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05);
-    saveSettings(this.settings);
   }
 
   /**
@@ -195,19 +210,12 @@ export class AudioEngine {
 }
 
 function loadSettings(): AudioSettings {
-  try {
-    const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '');
-    if (typeof s.music === 'number' && typeof s.sfx === 'number') return s;
-  } catch {
-    /* default */
-  }
-  return { music: cfg.defaultMusicVolume, sfx: cfg.defaultSfxVolume };
+  const def = { music: cfg.defaultMusicVolume, sfx: cfg.defaultSfxVolume, muted: false };
+  const s = Save.get<Partial<AudioSettings>>('audio');
+  if (s && typeof s.music === 'number' && typeof s.sfx === 'number') return { ...def, ...s };
+  return def;
 }
 
 function saveSettings(s: AudioSettings) {
-  try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
-  } catch {
-    /* storage may be blocked */
-  }
+  Save.write({ audio: { ...s } });
 }
