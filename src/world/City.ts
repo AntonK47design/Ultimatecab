@@ -8,6 +8,7 @@ import { Merger, rng } from './Merger';
 import { ParkedCars } from './ParkedCars';
 import { CityDecor } from './CityDecor';
 import { decorConfig } from '../config/decor';
+import { dname } from '../ui/i18n';
 import { GROUP_STATIC, tagCollider, type ImpactMaterial, type Surface } from './physics';
 import { Props } from './Props';
 import { districts, type District, type DistrictId } from '../config/districts';
@@ -191,13 +192,13 @@ export class City {
     const sh = cfg.sidewalkHeight;
     const B = cfg.blockSize;
 
-    // ground (asphalt) – covers city plus backdrop ring
+    // ground (the district's road surface) – covers city plus backdrop ring
     const G = half * 2 + 120;
     const flat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
     const ground = new Merger();
-    ground.box(G, 1, G, 0, -0.5, 0, palette.asphalt);
+    ground.box(G, 1, G, 0, -0.5, 0, this.district.roadColor);
     this.scene.add(ground.build(flat)!);
-    this.boxCollider(G, 1, G, 0, -0.5, 0, 'concrete', 'asphalt');
+    this.boxCollider(G, 1, G, 0, -0.5, 0, 'concrete', this.district.road);
 
     // road markings: dashed centre lines and crosswalks
     for (let k = 0; k <= n; k++) {
@@ -579,10 +580,13 @@ export class City {
     g.roundRect(0, 0, 512, 96, 24);
     g.fill();
     g.fillStyle = open ? '#ffc21a' : '#d8d1c5';
-    g.font = '900 56px Nunito, sans-serif';
+    const label = dname(to).toUpperCase();
+    let size = 56;
+    g.font = `900 ${size}px Nunito, sans-serif`;
+    while (size > 28 && g.measureText(label).width > (open ? 470 : 400)) g.font = `900 ${(size -= 4)}px Nunito, sans-serif`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(to.name.toUpperCase(), 256 + (open ? 0 : 24), 52);
+    g.fillText(label, 256 + (open ? 0 : 24), 52);
     if (!open) {
       // padlock
       g.fillRect(28, 46, 40, 32);

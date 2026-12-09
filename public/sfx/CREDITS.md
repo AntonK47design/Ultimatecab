@@ -6,6 +6,7 @@ The files were cut, looped, level-matched and re-encoded for the game.
 
 | File(s) | Source | Author |
 |---|---|---|
+| `amb_birds.mp3` | [Birds Chirping 01 - Down small park lane](https://freesound.org/s/182503/) | swiftoid |
 | `amb_square.mp3` | [Recording of Busy New York City Street](https://freesound.org/s/552120/) | quantumriver |
 | `amb_street.mp3` | [New York Street Ambience.wav](https://freesound.org/s/214319/) | lazymonk |
 | `backfire.mp3` | [BACKFIRE.ogg](https://freesound.org/s/105351/) | CeebFrack |
@@ -23,6 +24,7 @@ The files were cut, looped, level-matched and re-encoded for the game.
 | `eng_vespa.mp3` | [Gilera Runner 2007 revs backfire cold idle](https://freesound.org/s/140384/) | lovretta |
 | `glass.mp3` | [Glass Break](https://freesound.org/s/221528/) | unfa |
 | `gravel.mp3` | [gravel road](https://freesound.org/s/341069/) | seth-m |
+| `gulls.mp3` | [sea gulls.wav](https://freesound.org/s/166703/) | Snapper4298 |
 | `honk1.mp3` | [Car horn beep beep two beeps honk honk](https://freesound.org/s/423990/) | AmishRob |
 | `honk2.mp3` | [Car Honking](https://freesound.org/s/434878/) | MicktheMicGuy |
 | `horn.mp3` | [car horn.wav](https://freesound.org/s/182474/) | keweldog |
@@ -31,6 +33,7 @@ The files were cut, looped, level-matched and re-encoded for the game.
 | `music_menu.mp3` | [Lofi Guitar Loop EM 119 BPM(3).wav](https://freesound.org/s/629150/) | holizna |
 | `road.mp3` | [Car Driving Interior](https://freesound.org/s/237374/) | squareal |
 | `scrape.mp3` | [Metal Drag Short.mp3](https://freesound.org/s/543625/) | belanhud |
+| `shiphorn.mp3` | [Staten Island Ferry Horn (Close).mp3](https://freesound.org/s/261847/) | nathanvladimirovich |
 | `siren.mp3` | [Police siren.mp3](https://freesound.org/s/156869/) | MultiMax2121 |
 | `splat.mp3` | [Wet Splat 1.mp3](https://freesound.org/s/495118/) | nebulasnails |
 | `squeal.mp3` | [Chrysler LHS tire squeal 04 (04-25-2009).wav](https://freesound.org/s/71739/) | audible-edge |

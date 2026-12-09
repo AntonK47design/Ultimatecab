@@ -21,6 +21,10 @@ export class Music {
   private mode: MusicMode = 'off';
   private tense = false;
   private lead = false;
+  /** district variant: tempo and a low-pass tint */
+  private rate = 1;
+  private tone!: BiquadFilterNode;
+  private toneHz = 20000;
 
   constructor() {
     this.ae.onReady(() => this.build());
@@ -29,6 +33,10 @@ export class Music {
 
   private build() {
     const ctx = this.ae.ctx!;
+    this.tone = ctx.createBiquadFilter();
+    this.tone.type = 'lowpass';
+    this.tone.frequency.value = this.toneHz;
+    this.tone.connect(this.ae.bus('music'));
     for (const name of ['menu', 'drive'] as Track[]) {
       const el = new Audio(`${BASE}music_${name}.mp3`);
       el.loop = true;
@@ -42,7 +50,7 @@ export class Music {
         console.warn('music source failed', e);
         continue;
       }
-      gain.connect(this.ae.bus('music'));
+      gain.connect(this.tone);
       this.tracks[name] = { el, gain };
     }
     this.built = true;
@@ -72,6 +80,13 @@ export class Music {
     this.apply();
   }
 
+  /** District variant (M6): a slightly different tempo and colour of the same tracks. */
+  setVariant(rate: number, tone: number) {
+    this.rate = rate;
+    this.toneHz = tone > 0 ? tone : 20000;
+    this.apply();
+  }
+
   /** last seconds of the round: faster */
   setTense(on: boolean) {
     if (on === this.tense) return;
@@ -94,7 +109,9 @@ export class Music {
     const drive = this.mode === 'drive' ? lv.drive * (this.lead ? 1.18 : 1) : 0;
     this.tracks.menu?.gain.gain.setTargetAtTime(menu, t, 0.5);
     this.tracks.drive?.gain.gain.setTargetAtTime(drive, t, this.mode === 'drive' ? 0.25 : 0.6);
-    if (this.tracks.drive) this.tracks.drive.el.playbackRate = this.tense ? cfg.musicTenseRate : 1;
+    if (this.tracks.drive) this.tracks.drive.el.playbackRate = this.rate * (this.tense ? cfg.musicTenseRate : 1);
+    if (this.tracks.menu) this.tracks.menu.el.playbackRate = this.rate;
+    this.tone?.frequency.setTargetAtTime(this.toneHz, t, 0.4);
   }
 
   dispose() {

@@ -93,10 +93,15 @@ const strings = {
     nextStar: 'Next star',
     allStars: 'All stars!',
     unlockedNew: 'New district unlocked:',
-    blurb_midtown: 'Skyscrapers, billboards and a building site full of ramps.',
-    blurb_brooklyn: 'Brownstones, tree-lined streets, a big park and the bridge tower.',
-    blurb_bronx: 'Brick blocks under the elevated train, the ballpark, busy traffic.',
-    blurb_docks: 'Container yards to jump, a giant crane, the best fares in town.',
+    blurb_midtown: 'Dense traffic on a grid of asphalt. Lots of short rides: the place to learn.',
+    blurb_brooklyn: 'Cobbled streets with less grip, parked cars everywhere. Cakes and sleeping grandpas.',
+    blurb_bronx: 'Towers and the elevated train, heavy traffic. Bankers in a hurry pay the most.',
+    blurb_docks: 'Loose gravel made for drifting, container jumps and party guests.',
+    rule_rushHour: 'Rush hour – passengers in a hurry tip double when you are on time',
+    rule_careful: 'Every crash costs tip – a clean ride pays +30%',
+    rule_jumps: 'Jumps pay double',
+    rule_express: 'Every second you save pays double',
+    cleanRide: 'Clean ride',
     engine: 'Engine',
     tires: 'Tires',
     meter: 'Taxi meter',
@@ -240,10 +245,15 @@ const strings = {
     nextStar: 'Nächster Stern',
     allStars: 'Alle Sterne!',
     unlockedNew: 'Neuer Stadtteil frei:',
-    blurb_midtown: 'Wolkenkratzer, Leuchtreklamen und eine Baustelle voller Rampen.',
-    blurb_brooklyn: 'Brownstones, Alleen, ein großer Park und der Brückenturm.',
-    blurb_bronx: 'Backsteinblocks unter der Hochbahn, das Stadion, viel Verkehr.',
-    blurb_docks: 'Containerhöfe zum Springen, ein Riesenkran, die besten Fahrpreise.',
+    blurb_midtown: 'Dichter Verkehr im Asphalt-Raster. Viele kurze Fahrten: ideal zum Lernen.',
+    blurb_brooklyn: 'Kopfsteinpflaster mit weniger Grip, überall parkende Autos. Torten und schlafende Opas.',
+    blurb_bronx: 'Türme und die Hochbahn, viel Verkehr. Eilige Banker zahlen am meisten.',
+    blurb_docks: 'Loser Schotter zum Driften, Containersprünge und Partygäste.',
+    rule_rushHour: 'Rushhour – Eilige geben bei Pünktlichkeit doppelt Trinkgeld',
+    rule_careful: 'Jeder Unfall kostet Trinkgeld – saubere Fahrt +30 %',
+    rule_jumps: 'Sprünge zahlen doppelt',
+    rule_express: 'Jede gesparte Sekunde zahlt doppelt',
+    cleanRide: 'Saubere Fahrt',
     engine: 'Motor',
     tires: 'Reifen',
     meter: 'Taxameter',
@@ -297,6 +307,8 @@ const strings = {
 } as const;
 
 export type StringKey = keyof (typeof strings)['en'];
+/** A district's name in the UI language. */
+export const dname = (d: { name: string; nameDe: string }) => (lang === 'de' ? d.nameDe : d.name);
 /** UI language: the platform's language (Playgama 3.4.2) when we have it, English otherwise. */
 export let lang: keyof typeof strings = 'en';
 

@@ -7,6 +7,7 @@ const PUFF_COLOR: Record<Surface, number> = {
   asphalt: 0xf1ece6,
   metal: 0xe6e6ea,
   cobble: 0xe2cba6,
+  gravel: 0xd8c49c,
   grass: 0xb5a06a,
 };
 

@@ -8,7 +8,7 @@ import { careerConfig, MAX_LEVEL, paintColor, UPGRADES, type UpgradeId } from '.
 import { districts, type District, type DistrictId } from '../config/districts';
 import { cars, type CarId } from '../config/cars';
 import { saveSettings, settings, type Quality } from '../game/Settings';
-import { lang, money, t, type StringKey } from './i18n';
+import { dname, lang, money, t, type StringKey } from './i18n';
 import { el } from './Overlay';
 import { device } from '../platform/device';
 import type { BoardEntry } from '../platform/Platform';
@@ -319,7 +319,7 @@ export class Screens {
     this.root.innerHTML = `
       <div class="travel">
         <div class="travel-to">${t('travelTo')}</div>
-        <div class="travel-name">${d.name}</div>
+        <div class="travel-name">${dname(d)}</div>
         <div class="travel-blurb">${t(d.blurb as StringKey)}</div>
       </div>`;
   }
@@ -328,7 +328,7 @@ export class Screens {
   private taskText() {
     const c = this.career.challenge;
     const n = c.kind === 'money' || c.kind === 'districtMoney' ? money(c.target) : String(c.target);
-    const d = c.district ? districts.find((x) => x.id === c.district)?.name ?? '' : '';
+    const d = c.district ? (() => { const x = districts.find((x) => x.id === c.district); return x ? dname(x) : ''; })() : '';
     return fill(t(`task_${c.kind}` as StringKey), { n, d });
   }
 
@@ -365,7 +365,7 @@ export class Screens {
 
   private districtChip() {
     const d = this.career.district;
-    return `<button class="district-chip" data-act="districts">${ICON_PIN}<span class="dname">${d.name}</span>${stars(this.career.stars(d))}<span class="dchange">${t('change')} ›</span></button>`;
+    return `<button class="district-chip" data-act="districts">${ICON_PIN}<span class="dname">${dname(d)}</span>${stars(this.career.stars(d))}<span class="dchange">${t('change')} ›</span></button><div class="drule">${t(`rule_${d.rule}` as StringKey)}</div>`;
   }
 
   // ------------------------------------------------------------ screens
@@ -428,9 +428,10 @@ export class Screens {
             const open = this.career.unlocked(d);
             const here = d.id === district.id;
             return `<button class="dcard ${open ? '' : 'locked'} ${here ? 'here' : ''} d-${d.id}" data-act="travel" data-d="${d.id}" ${open ? '' : 'disabled'}>
-              <span class="dcard-name">${d.name}</span>
+              <span class="dcard-name">${dname(d)}</span>
               ${open ? stars(this.career.stars(d)) : `<span class="dcard-lock">${ICON_LOCK} ${d.unlockStars} ${t('starsNeeded')}</span>`}
               <span class="dcard-blurb">${t(d.blurb as StringKey)}</span>
+              <span class="dcard-rule">${t(`rule_${d.rule}` as StringKey)}</span>
               <span class="dcard-fare">${t('moneyX')} ×${d.moneyFactor}</span>
             </button>`;
           })
@@ -546,10 +547,10 @@ export class Screens {
               <div><span>${t('best')}</span><b>${money(Math.max(best, r.money))}</b></div>
             </div>
             <div class="progress-row">
-              <span class="pdist">${district.name}</span>${stars(r.stars, `stars ${r.stars > r.starsBefore ? 'new' : ''}`)}${goal}
+              <span class="pdist">${dname(district)}</span>${stars(r.stars, `stars ${r.stars > r.starsBefore ? 'new' : ''}`)}${goal}
             </div>
             <div class="bank-line">${ICON_COIN} +${money(r.banked)} ${t('banked')} · ${t('bank')}: <b>${money(r.bank)}</b></div>
-            ${r.unlocked.map((d) => `<div class="unlock">${t('unlockedNew')} <b>${d.name}</b></div>`).join('')}
+            ${r.unlocked.map((d) => `<div class="unlock">${t('unlockedNew')} <b>${dname(d)}</b></div>`).join('')}
             ${r.allStars ? `<div class="unlock">${t('cityComplete')}</div>` : ''}
             <button class="btn big" data-act="restart">${t('again')}</button>
             <div class="row">
@@ -586,12 +587,12 @@ export class Screens {
           .map((e, i) => `<tr${e === this.result?.entry ? ' class="mine"' : ''}><td>${i + 1}.</td><td>${money(e.money)}</td><td>${e.deliveries} ${ICON_CAB}</td><td>${fmt.format(e.date)}</td></tr>`)
           .join('');
         const tab = (k: 'local' | 'world', label: string) => `<button class="seg ${(world ? 'world' : 'local') === k ? 'on' : ''}" data-act="boardTab" data-tab="${k}">${label}</button>`;
-        const tabs = this.hasWorld ? `<div class="segs board-tabs">${tab('local', district.name)}${tab('world', t('world'))}</div>` : '';
+        const tabs = this.hasWorld ? `<div class="segs board-tabs">${tab('local', dname(district))}${tab('world', t('world'))}</div>` : '';
         const popup = this.hooks.worldPopup ? `<button class="btn small" data-act="worldPopup">${t('worldRanking')}</button>` : '';
         this.root.innerHTML = `
           <div class="panel">
             <h1>${t('leaderboard')}</h1>
-            ${tabs || `<div class="sub">${district.name}</div>`}
+            ${tabs || `<div class="sub">${dname(district)}</div>`}
             ${minutes}
             <div class="board">${world ? `<p>${t('loading')}</p>` : rows ? `<table class="scores">${rows}</table>` : `<p>${t('noScores')}</p>`}</div>
             ${popup}

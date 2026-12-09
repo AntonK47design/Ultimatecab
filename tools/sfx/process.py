@@ -74,7 +74,10 @@ def encode(name, a, kbps=64, stereo=False, rate=SR):
                     '-ar', str(rate), '-c:a', 'libmp3lame', '-b:a', f'{kbps}k', f'{OUT}/{name}.mp3'], input=a.tobytes(), check=True)
 
 meta = {}
+# ONLY=name,name python3 process.py: redo just these files and keep the rest of sampleMeta.json
+ONLY = set(filter(None, os.environ.get('ONLY', '').split(',')))
 def oneshot(out, src, maxlen=None, kbps=64, db=-1, thr=-45, fo=0.04, seg=None, start=None, rate=SR):
+    if ONLY and out not in ONLY: return
     a = load(src)
     if start is not None: a = a[int(start * SR):]
     if seg: a = window(a, seg[0], seg[1])
@@ -84,6 +87,7 @@ def oneshot(out, src, maxlen=None, kbps=64, db=-1, thr=-45, fo=0.04, seg=None, s
     encode(out, a, kbps, rate=rate); meta[out] = dict(dur=round(len(a) / SR, 3))
 
 def loop(out, src, length=None, mode='steady', kbps=64, db=-18, xf=0.25, stereo=False, whole=False, rate=SR, wrap=True):
+    if ONLY and out not in ONLY: return
     a = load(src, stereo)
     if not whole: a = window(a, length + xf, mode)
     else: a = trim(a, -50)
@@ -135,6 +139,13 @@ oneshot('v_snore', 'v_snore', 3.2, seg=(3.2, 'loud'), fo=0.4)
 loop('music_menu', 'music_menu', whole=True, xf=0.6, db=-16, stereo=True, kbps=96, wrap=False)
 loop('music_drive', 'music_drive', whole=True, xf=0.4, db=-16, stereo=True, kbps=96, wrap=False)
 
-json.dump(meta, open(f'{OUT}/../../src/audio/sampleMeta.json', 'w'), indent=1)
+# ---------------- district ambience (M6)
+oneshot('gulls', 'gulls', 3.5, seg=(3.5, 'loud'), fo=0.4)
+oneshot('shiphorn', 'shiphorn', 3.4, fo=0.6)
+loop('amb_birds', 'amb_birds', 10, db=-20)
+
+META = f'{OUT}/../../src/audio/sampleMeta.json'
+if ONLY: meta = {**json.load(open(META)), **meta}
+json.dump(meta, open(META, 'w'), indent=1)
 tot = sum(os.path.getsize(f'{OUT}/{f}') for f in os.listdir(OUT))
 print('files', len(os.listdir(OUT)), 'total KB', tot // 1024)

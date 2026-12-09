@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { audioConfig as cfg } from '../config/audio';
 import { AudioEngine } from './AudioEngine';
 import { samples } from './Samples';
+import type { DistrictSound } from '../config/districts';
 
 export interface AmbienceSpots {
   /** parks and plazas (pigeons) */
@@ -27,6 +28,12 @@ export class Ambience {
   private pigeonIn = 2;
   private buildIn = 1;
   private jackUntil = 0;
+  private birds!: GainNode;
+  private hornIn = 3;
+  private gullIn = 2;
+  private shipIn = 8;
+  /** the district's sound profile (M6) */
+  private sound: DistrictSound = { bed: 'city', horns: 4, sirens: 1, musicRate: 1, musicTone: 0 };
 
   constructor(private spots: AmbienceSpots) {
     this.ae.onReady(() => this.build());
@@ -41,8 +48,17 @@ export class Ambience {
     this.square = ctx.createGain();
     this.square.gain.value = 0;
     this.square.connect(bus);
+    this.birds = ctx.createGain();
+    this.birds.gain.value = 0;
+    this.birds.connect(bus);
     samples.whenLoaded('amb_street', () => samples.loop('amb_street', this.street));
     samples.whenLoaded('amb_square', () => samples.loop('amb_square', this.square));
+    samples.whenLoaded('amb_birds', () => samples.loop('amb_birds', this.birds));
+  }
+
+  /** New district: its street bed, horns, sirens, gulls. */
+  setSound(sound: DistrictSound) {
+    this.sound = sound;
   }
 
   /** New district: new spots for pigeons, building sites and the busy centre. */
@@ -57,14 +73,46 @@ export class Ambience {
     // busier towards the centre
     const dc = Math.hypot(listener.x - this.spots.centre.x, listener.z - this.spots.centre.z);
     const busy = Math.max(0, 1 - dc / 200);
-    this.street.gain.setTargetAtTime(cfg.ambienceTraffic * (1 - 0.6 * busy), t, 0.5);
-    this.square.gain.setTargetAtTime(cfg.ambienceTraffic * 0.9 * busy, t, 0.5);
+    const bed = this.sound.bed;
+    const traffic = bed === 'city' ? 1 : bed === 'birds' ? 0.5 : 0.35;
+    this.street.gain.setTargetAtTime(cfg.ambienceTraffic * traffic * (1 - 0.6 * busy), t, 0.5);
+    this.square.gain.setTargetAtTime(bed === 'city' ? cfg.ambienceTraffic * 0.9 * busy : 0, t, 0.5);
+    this.birds.gain.setTargetAtTime(bed === 'birds' ? cfg.ambienceBirds : 0, t, 0.8);
+
+    // car horns somewhere in the streets
+    this.hornIn -= dt;
+    if (this.hornIn <= 0) {
+      this.hornIn = (60 / Math.max(0.1, this.sound.horns)) * (0.5 + Math.random());
+      if (this.sound.horns > 0) {
+        const ang = Math.random() * Math.PI * 2;
+        const d = 30 + Math.random() * 60;
+        const name = Math.random() < 0.5 ? 'honk1' : 'honk2';
+        this.point(name, new THREE.Vector3(listener.x + Math.cos(ang) * d, 1, listener.z + Math.sin(ang) * d), 10, cfg.ambienceHorn, 0.9 + Math.random() * 0.2, 0, 0.25 + Math.random() * 0.5);
+      }
+    }
+
+    // harbour: gulls overhead, a ferry horn far out on the water
+    if (bed === 'harbor') {
+      this.gullIn -= dt;
+      if (this.gullIn <= 0) {
+        this.gullIn = 3 + Math.random() * 6;
+        const ang = Math.random() * Math.PI * 2;
+        const d = 15 + Math.random() * 35;
+        this.point('gulls', new THREE.Vector3(listener.x + Math.cos(ang) * d, 12, listener.z + Math.sin(ang) * d), 12, cfg.ambienceGulls, 0.9 + Math.random() * 0.25);
+      }
+      this.shipIn -= dt;
+      if (this.shipIn <= 0) {
+        this.shipIn = 25 + Math.random() * 35;
+        const ang = Math.random() * Math.PI * 2;
+        this.point('shiphorn', new THREE.Vector3(listener.x + Math.cos(ang) * 160, 5, listener.z + Math.sin(ang) * 160), 60, cfg.ambienceShipHorn, 0.95 + Math.random() * 0.1);
+      }
+    }
 
     // distant sirens
     this.sirenIn -= dt;
     if (this.sirenIn <= 0) {
       const [a, b] = cfg.ambienceSirenEvery;
-      this.sirenIn = a + Math.random() * (b - a);
+      this.sirenIn = (a + Math.random() * (b - a)) / Math.max(0.1, this.sound.sirens);
       const ang = Math.random() * Math.PI * 2;
       const d = 90 + Math.random() * 70;
       this.siren(new THREE.Vector3(listener.x + Math.cos(ang) * d, 8, listener.z + Math.sin(ang) * d));
@@ -106,7 +154,7 @@ export class Ambience {
     return p;
   }
 
-  private point(name: 'coo' | 'wings' | 'jackhammer' | 'siren', at: THREE.Vector3, ref: number, gain: number, rate = 1, offset = 0, duration?: number) {
+  private point(name: 'coo' | 'wings' | 'jackhammer' | 'siren' | 'honk1' | 'honk2' | 'gulls' | 'shiphorn', at: THREE.Vector3, ref: number, gain: number, rate = 1, offset = 0, duration?: number) {
     const p = this.panner(at, ref);
     const src = samples.play(name, { dest: p, gain, rate, offset, duration });
     if (src) src.addEventListener('ended', () => p.disconnect());

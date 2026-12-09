@@ -383,6 +383,8 @@ body:not(.playing) .speedo { display: none; }
 .dcard .stars { font-size: calc(var(--u) * 0.26); }
 .dcard-lock { font-weight: 900; font-size: calc(var(--u) * 0.16); color: #ffe9a8; display: flex; align-items: center; gap: 4px; }
 .dcard-blurb { font-weight: 700; font-size: calc(var(--u) * 0.14); opacity: 0.9; line-height: 1.25; flex: 1; }
+.dcard-rule { font-weight: 900; font-size: max(12px, calc(var(--u) * 0.14)); color: #1a1720; background: #fff3c4; border-radius: 10px; padding: 4px 8px; line-height: 1.25; }
+.drule { font-weight: 800; font-size: max(13px, calc(var(--u) * 0.15)); color: #fff; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35); max-width: calc(var(--u) * 6); margin-top: -4px; }
 .dcard-fare { font-weight: 900; font-size: calc(var(--u) * 0.16); color: var(--taxi); }
 
 /* daily bonus */

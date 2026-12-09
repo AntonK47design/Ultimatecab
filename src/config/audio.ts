@@ -16,6 +16,10 @@ export const audioConfig = {
 
   // --- city ambience (see audio/Ambience.ts) ---
   ambienceTraffic: 0.35,
+  ambienceBirds: 0.5, // Brownstones bird bed
+  ambienceHorn: 0.25, // distant car horns
+  ambienceGulls: 0.45,
+  ambienceShipHorn: 0.5,
   ambienceSirenEvery: [14, 32] as [number, number], // s between distant sirens
   ambiencePigeonDist: 45, // m: pigeons audible near parks and plazas
   ambienceConstructionDist: 55, // m: jackhammer / clanks near building sites and scaffolds

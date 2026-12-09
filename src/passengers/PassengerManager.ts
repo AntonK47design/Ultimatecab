@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ruleConfig, type District } from '../config/districts';
 import { rules, type Wish } from '../config/rules';
 import type { Look } from '../ui/icons';
 import type { Taxi } from '../vehicle/Taxi';
@@ -30,6 +31,8 @@ export interface Ride {
   /** grandpa: 1 = deep asleep, 0 = awake */
   sleep: number;
   awake: boolean;
+  /** hard crashes during the ride (Brownstones rule) */
+  crashes: number;
 }
 
 export interface Delivery {
@@ -38,6 +41,8 @@ export interface Delivery {
   timeBonus: number;
   stuntTips: number;
   wishTip: number;
+  /** Brownstones: extra for a ride without a hard crash */
+  cleanBonus: number;
   total: number;
   extraTime: number;
   wishMet: boolean;
@@ -63,6 +68,8 @@ export class PassengerManager {
   enabled = true;
   /** district money multiplier (fare, time bonus, wish tips) */
   moneyFactor = 1;
+  /** district passengers, ride lengths and rule (null: the defaults in rules.ts) */
+  district: District | null = null;
   /** garage vehicle perks: fare factor, stop speed (m/s) and extra seconds per delivery */
   fareFactor = 1;
   stopSpeed = rules.stopSpeed;
@@ -86,7 +93,7 @@ export class PassengerManager {
   }
 
   private pickWish(): Wish {
-    const w = rules.wishWeights;
+    const w = this.district?.wishes ?? rules.wishWeights;
     const total = Object.values(w).reduce((a, b) => a + b, 0);
     let r = Math.random() * total;
     for (const [k, v] of Object.entries(w)) {
@@ -106,7 +113,8 @@ export class PassengerManager {
       if (this.ride && flatDist(this.ride.dest.pos, spawn.pos) < 20) continue;
       const dests = pts.filter((d) => {
         const b = this.city.blocksBetween(spawn.pos, d.pos);
-        return b >= rules.minRideBlocks && b <= rules.maxRideBlocks && (d.block[0] !== spawn.block[0] || d.block[1] !== spawn.block[1]);
+        const [lo, hi] = this.district?.rideBlocks ?? [rules.minRideBlocks, rules.maxRideBlocks];
+        return b >= lo && b <= hi && (d.block[0] !== spawn.block[0] || d.block[1] !== spawn.block[1]);
       });
       if (!dests.length) continue;
       const dest = dests[Math.floor(Math.random() * dests.length)];
@@ -135,6 +143,16 @@ export class PassengerManager {
   }
 
   /** Called for stunts during a ride. Returns the tip actually credited. */
+  /** A hard crash with a passenger aboard; on the Brownstones it costs tip. Returns the $ lost. */
+  crash() {
+    const r = this.ride;
+    if (!r || this.district?.rule !== 'careful') return 0;
+    r.crashes++;
+    const fee = Math.min(r.stuntTips, Math.round(ruleConfig.carefulCrashFee * this.moneyFactor));
+    r.stuntTips -= fee;
+    return fee;
+  }
+
   addStuntTip(amount: number) {
     if (!this.ride) return 0;
     this.ride.stuntTips += amount;
@@ -258,6 +276,7 @@ export class PassengerManager {
           sightSeen: false,
           sleep: 1,
           awake: false,
+          crashes: 0,
         };
         this.hooks.onBoard(this.ride);
         this.spawnWaiting(taxiPos);
@@ -287,14 +306,15 @@ export class PassengerManager {
   private deliver(r: Ride, taxi: Taxi) {
     const m = this.moneyFactor * this.fareFactor;
     let fare = Math.round((rules.fareBase + rules.farePerBlock * r.blocks) * m);
-    const timeBonus = Math.round(Math.max(0, r.par - r.elapsed) * rules.timeBonusPerSecond * m);
+    const rule = this.district?.rule;
+    const timeBonus = Math.round(Math.max(0, r.par - r.elapsed) * rules.timeBonusPerSecond * m * (rule === 'express' ? ruleConfig.expressTimeBonus : 1));
     let wishTip = 0;
     let wishMet = false;
     let stuntTips = Math.round(r.stuntTips);
     switch (r.wish) {
       case 'rush':
         if (!r.late) {
-          wishTip = Math.round(rules.rushTip * 2 * m) + stuntTips; // stunt tips doubled
+          wishTip = Math.round(rules.rushTip * 2 * m * (rule === 'rushHour' ? ruleConfig.rushHourTip : 1)) + stuntTips; // stunt tips doubled
           wishMet = true;
         } else fare = Math.round(fare * 0.5);
         break;
@@ -321,7 +341,8 @@ export class PassengerManager {
         break;
     }
     const extraTime = Math.min(rules.deliveryTimeMax, rules.deliveryTimeBase + rules.deliveryTimePerBlock * r.blocks) + this.extraTime;
-    const total = fare + timeBonus + stuntTips + wishTip;
+    const cleanBonus = rule === 'careful' && r.crashes === 0 ? Math.round(fare * ruleConfig.carefulCleanBonus) : 0;
+    const total = fare + timeBonus + stuntTips + wishTip + cleanBonus;
     // passenger hops out on the sidewalk side and cheers
     const p = new Passenger(r.wish, r.blocks, r.look);
     tmp.copy(r.dest.pos);
@@ -329,6 +350,6 @@ export class PassengerManager {
     this.scene.add(p.root);
     this.leaving.push(p);
     this.ride = null;
-    this.hooks.onDeliver({ ride: r, fare, timeBonus, stuntTips, wishTip, total, extraTime, wishMet }, taxi.renderPos.clone());
+    this.hooks.onDeliver({ ride: r, fare, timeBonus, stuntTips, wishTip, cleanBonus, total, extraTime, wishMet }, taxi.renderPos.clone());
   }
 }

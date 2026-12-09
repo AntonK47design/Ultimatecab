@@ -20,7 +20,7 @@ const ORDER: SampleName[] = [
   'v_nooo', 'v_ugh', 'v_dang', 'v_letsmove', 'v_scream', 'v_snore',
   'thud', 'bump', 'clank', 'crash', 'glass', 'scrape', 'gravel', 'backfire', 'honk1', 'honk2',
   'splat', 'wrong', 'whistle', 'tada', 'eng_london', 'eng_vespa',
-  'amb_street', 'amb_square', 'siren', 'coo', 'wings', 'jackhammer',
+  'amb_street', 'amb_square', 'siren', 'coo', 'wings', 'jackhammer', 'gulls', 'shiphorn', 'amb_birds',
 ].filter((n) => !(n as string).startsWith('music')) as SampleName[];
 
 export interface PlayOptions {

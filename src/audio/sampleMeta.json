@@ -169,5 +169,16 @@
   "loop": true,
   "pad": 0,
   "body": 58.31744
+ },
+ "gulls": {
+  "dur": 3.5
+ },
+ "shiphorn": {
+  "dur": 3.4
+ },
+ "amb_birds": {
+  "loop": true,
+  "pad": 0.1,
+  "body": 10.0
  }
 }

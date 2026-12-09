@@ -143,9 +143,9 @@ export class VehicleAudio {
 
     // ---------- rolling: road hum, gravel on rough ground ----------
     const sp = clamp(p.speed / vehicleConfig.maxSpeed, 0, 1);
-    const rough = p.surface === 'cobble' || p.surface === 'grass';
+    const rough = p.surface === 'cobble' || p.surface === 'grass' || p.surface === 'gravel';
     let road = sp * (p.surface === 'metal' ? 1.2 : rough ? 0.5 : 1);
-    let gravel = rough ? sp * (p.surface === 'cobble' ? 1.1 : 0.8) : 0;
+    let gravel = rough ? sp * (p.surface === 'cobble' ? 1.1 : p.surface === 'gravel' ? 1.3 : 0.8) : 0;
     if (!p.grounded) road = gravel = 0;
     this.roadLp.frequency.setTargetAtTime(400 + p.speed * 60, t, 0.05);
     this.roadSrc?.playbackRate.setTargetAtTime(0.7 + sp * 0.6, t, 0.1);

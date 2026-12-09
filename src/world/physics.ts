@@ -13,7 +13,7 @@ export const GROUP_CHASSIS = groups(G_CHASSIS, 0xffff);
 export const QUERY_STATIC = groups(0xffff, G_STATIC);
 
 export type ImpactMaterial = 'metal' | 'glass' | 'wood' | 'plastic' | 'hydrant' | 'concrete' | 'rubber';
-export type Surface = 'asphalt' | 'cobble' | 'grass' | 'metal';
+export type Surface = 'asphalt' | 'cobble' | 'gravel' | 'grass' | 'metal';
 
 export interface ColliderInfo {
   material: ImpactMaterial;
@@ -38,7 +38,8 @@ export function colliderInfo(handle: number): ColliderInfo | undefined {
 
 export const surfaceGrip: Record<Surface, number> = {
   asphalt: 1,
-  cobble: 0.92,
+  cobble: 0.88, // Brownstones streets: a little less grip
+  gravel: 0.74, // harbour: loose, made for drifting
   grass: 0.75,
   metal: 0.9,
 };

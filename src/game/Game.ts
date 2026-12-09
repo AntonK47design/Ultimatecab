@@ -26,7 +26,7 @@ import { Input, type InputState } from '../input/Input';
 import { PassengerManager, type Delivery, type Ride } from '../passengers/PassengerManager';
 import type { Platform } from '../platform/Platform';
 import { Hud } from '../ui/Hud';
-import { money, t, type StringKey } from '../ui/i18n';
+import { dname, money, t, type StringKey } from '../ui/i18n';
 import { Overlay } from '../ui/Overlay';
 import { Screens } from '../ui/Screens';
 import { Speedometer } from '../ui/Speedometer';
@@ -46,7 +46,7 @@ import { qualityPixelRatio, settings, vibrate } from './Settings';
 import { Stunts, type StuntEvent } from './Stunts';
 import { Career } from './Career';
 import { careerConfig, paintColor } from '../config/career';
-import { districtById, districts, type District, type DistrictId } from '../config/districts';
+import { districtById, districts, ruleConfig, type District, type DistrictId } from '../config/districts';
 
 /** Car values before garage upgrades. */
 /** handling as tuned in vehicle.ts: each garage vehicle overrides some of it */
@@ -296,6 +296,8 @@ export class Game {
     };
     if (this.ambience) this.ambience.setSpots(spots);
     else this.ambience = new Ambience(spots);
+    this.ambience.setSound(d.sound);
+    this.music.setVariant(d.sound.musicRate, d.sound.musicTone);
     this.passengers = new PassengerManager(this.scene, city, {
       onBoard: (r) => this.onBoard(r),
       onDeliver: (dl, at) => this.onDeliver(dl, at),
@@ -304,6 +306,7 @@ export class Game {
       onWake: (r) => this.onWake(r),
     });
     this.passengers.moneyFactor = d.moneyFactor;
+    this.passengers.district = d;
     this.applyPerks();
     this.passengers.reset(this.taxi.position);
     const traffic = (this.traffic = new Traffic(this.world, this.scene, Math.round((trafficConfig.count[settings.quality] ?? 12) * d.trafficFactor), this.taxi.position));
@@ -333,7 +336,7 @@ export class Game {
         if (performance.now() - this.lockedToast > 6000) {
           this.lockedToast = performance.now();
           const d = districtById(g.to);
-          this.hud.toast(`${d.name}: ${t('lockedStars').replace('{n}', String(d.unlockStars))}`, 'bad', 2);
+          this.hud.toast(`${dname(d)}: ${t('lockedStars').replace('{n}', String(d.unlockStars))}`, 'bad', 2);
         }
         continue;
       }
@@ -389,7 +392,7 @@ export class Game {
       this.hud.show(true);
       this.touch.setEnabled(true);
       this.state = 'playing';
-      this.hud.toast(to.name, 'good', 1.6);
+      this.showRule(2.8);
     }, 350);
   }
 
@@ -522,6 +525,12 @@ export class Game {
     AudioEngine.instance.setPaused('pause-user', false);
   }
 
+  /** The district's own rule, shown when a round starts and on arrival in a new district. */
+  private showRule(seconds: number) {
+    const d = this.career.district;
+    this.hud.toast(`${dname(d)}: ${t(`rule_${d.rule}` as StringKey)}`, 'good', seconds);
+  }
+
   private startRound() {
     this.platform.setBanner(false);
     this.resetTaxi();
@@ -549,6 +558,7 @@ export class Game {
     this.lastTime = performance.now();
     this.platform.message('level_started');
     this.tutorial.start(this.hud);
+    this.showRule(2.8);
   }
 
   private endRound() {
@@ -1027,6 +1037,8 @@ export class Game {
     this.comboTimer = 0;
     const r = this.passengers?.ride;
     if (!r) return;
+    const fee = this.passengers!.crash();
+    if (fee > 0) this.hud.popup(`−${money(fee)}`, this.taxi.renderPos, 'bad');
     this.passengers!.disturb(dv * rules.grandpaCrash);
     const lost = this.passengers!.damageCake(dv * rules.cakeDamagePerDeltaV);
     if (lost > 0) {
@@ -1062,7 +1074,9 @@ export class Game {
     const mult = 1 + rules.comboStep * (this.combo - 1);
     const r = this.passengers?.ride;
     const party = r?.wish === 'party' ? rules.partyMultiplier : 1;
-    const tip = Math.max(1, Math.round(e.tip * mult * party * (this.city?.district.moneyFactor ?? 1)));
+    const district = this.city?.district;
+    const ruleX = e.kind === 'jump' && district?.rule === 'jumps' ? ruleConfig.jumpsTip : 1;
+    const tip = Math.max(1, Math.round(e.tip * mult * party * ruleX * (district?.moneyFactor ?? 1)));
     this.roundStats[e.kind]++;
     this.checkChallenge();
     const label = t(e.kind);
@@ -1159,6 +1173,7 @@ export class Game {
       this.checkChallenge();
     }
     if (msg) this.hud.toast(`${msg}${d.wishTip > 0 ? ' +' + money(d.wishTip) : ''}`, good ? 'good' : 'bad');
+    if (d.cleanBonus > 0) setTimeout(() => this.hud.toast(`${t('cleanRide')} +${money(d.cleanBonus)}`, 'good'), msg ? 1700 : 0);
     this.say(good ? (Math.random() < 0.5 ? 'cheer' : 'thanks') : 'scold', r);
   }
 

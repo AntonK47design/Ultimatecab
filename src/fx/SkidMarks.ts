@@ -5,6 +5,7 @@ import type { Surface } from '../world/physics';
 const MARK_COLOR: Record<Surface, number> = {
   asphalt: 0x17151b,
   cobble: 0x2a2526,
+  gravel: 0x5a4c3c,
   grass: 0x4b3a22,
   metal: 0x24252c,
 };
