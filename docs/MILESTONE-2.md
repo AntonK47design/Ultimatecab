@@ -8,6 +8,9 @@ Live: https://antonk47design.github.io/Ultimatecab/ (test track: `?track=test`, 
 - **Traffic**: 8–16 cars and vans (by graphics quality) drive in the right lane, turn at intersections,
   queue behind each other, stop for the taxi and honk. A hard hit knocks a car loose so it can be shoved;
   it is recycled out of sight later. Near misses count against traffic too. Settings: `src/config/traffic.ts`.
+- **Crash damage**: hits dent the taxi where it was struck (flat-shaded vertex dents), lights break,
+  bumpers hang and then fall off, the roof sign bends, a wrecked hood smokes. Visual only, resets each round.
+  Settings: `src/config/damage.ts`.
 - **Passengers**: 5 people wait on the sidewalks with a turquoise sign (wish icon + ride length in blocks)
   and wave when the taxi comes close. Stop next to them (< 10 km/h) to pick up.
   Three wishes plus "just a ride":

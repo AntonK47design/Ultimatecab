@@ -24,6 +24,7 @@ import { Screens } from '../ui/Screens';
 import { Speedometer } from '../ui/Speedometer';
 import { TouchControls } from '../ui/TouchControls';
 import { Taxi } from '../vehicle/Taxi';
+import { TaxiDamage } from '../vehicle/TaxiDamage';
 import { City } from '../world/City';
 import { colliderInfo } from '../world/physics';
 import { LightColumn, TargetArrow } from '../world/Targets';
@@ -51,6 +52,7 @@ export class Game {
   private city: City | null = null;
   private track: TestTrack | null = null;
   private traffic: Traffic | null = null;
+  private damage: TaxiDamage;
   private cam: FollowCamera;
   private audio = new VehicleAudio();
   private sfx = new GameSfx();
@@ -137,6 +139,7 @@ export class Game {
     this.chassisHandles = new Set(this.taxi.colliders.map((c) => c.handle));
     this.taxi.onLanding = (vy, air) => this.onLanding(vy, air);
     this.fx = new DriftEffects(this.scene, this.taxi.wheels.length);
+    this.damage = new TaxiDamage(this.taxi.mesh, this.scene);
     this.confetti = new Confetti(this.scene);
     this.arrow = new TargetArrow(this.scene);
     this.arrow.setMode('none');
@@ -314,6 +317,7 @@ export class Game {
 
   private resetTaxi() {
     this.taxi.reset(this.spawn, this.spawnYaw);
+    this.damage.reset();
     this.cam.snap();
   }
 
@@ -372,6 +376,7 @@ export class Game {
 
     this.fx.update(frameDt, this.taxi, this.cam.camera, this.renderer.domElement.height);
     this.confetti.update(frameDt);
+    this.damage.update(frameDt, this.taxi.velocity);
     this.column.update(frameDt);
     this.hud.update(frameDt, this.cam.camera);
     this.updateAudio();
@@ -471,7 +476,7 @@ export class Game {
       const taxiFirst = this.chassisHandles.has(h1);
       if (!taxiFirst && !this.chassisHandles.has(h2)) return;
       const other = taxiFirst ? h2 : h1;
-      this.onTaxiContact(other, e.totalForceMagnitude() * dt);
+      this.onTaxiContact(other, e.totalForceMagnitude() * dt, taxiFirst ? h1 : h2);
     });
 
     // scraping along static geometry, touching parked cars
@@ -506,7 +511,7 @@ export class Game {
     if (shift !== 0) this.audio.shift(shift > 0);
   }
 
-  private onTaxiContact(otherHandle: number, impulse: number) {
+  private onTaxiContact(otherHandle: number, impulse: number, chassisHandle: number) {
     const info = colliderInfo(otherHandle);
     if (!info) return;
     const last = this.contactCooldown.get(otherHandle) ?? -1;
@@ -528,10 +533,32 @@ export class Game {
     }
     this.audio.impact(info.material, intensity);
     this.cam.shake(Math.max(dv, intensity * 4));
-    const local = new THREE.Vector3(Math.random() - 0.5, 0, Math.random() - 0.5).normalize();
+    const local = this.contactNormal(chassisHandle, otherHandle);
+    if (!info.isProp && fresh) this.damage.impact(local, dv);
     this.taxi.impactKick(Math.max(dv, intensity * 3), local);
 
     if (!info.isProp && this.state === 'playing' && fresh && dv >= rules.comboBreakDeltaV) this.hardCrash(dv);
+  }
+
+  /** Direction from the taxi towards what it touches, in taxi body space. */
+  private contactNormal(chassisHandle: number, otherHandle: number) {
+    const n = new THREE.Vector3();
+    const a = this.world.getCollider(chassisHandle);
+    const b = this.world.getCollider(otherHandle);
+    if (a && b) {
+      this.world.contactPair(a, b, (m, flipped) => {
+        if (m.numContacts() === 0 || n.lengthSq() > 0) return;
+        const w = m.normal();
+        n.set(w.x, w.y, w.z).multiplyScalar(flipped ? -1 : 1);
+      });
+    }
+    if (n.lengthSq() < 1e-6) {
+      // contact already resolved: assume we hit what we were driving into
+      n.copy(this.taxi.velocity);
+      if (n.lengthSq() < 1e-6) n.copy(this.taxi.forward);
+    }
+    n.normalize();
+    return n.applyQuaternion(this.taxi.quaternion.clone().invert());
   }
 
   /** Hard crash: breaks the combo, hurts the cake, the passenger complains. */
