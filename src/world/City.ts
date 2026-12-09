@@ -5,6 +5,8 @@ import { cityConfig as cfg, cityPitch as P } from '../config/city';
 import { palette } from '../config/palette';
 import { Merger, rng } from './Merger';
 import { ParkedCars } from './ParkedCars';
+import { CityDecor } from './CityDecor';
+import { decorConfig } from '../config/decor';
 import { GROUP_STATIC, tagCollider, type ImpactMaterial, type Surface } from './physics';
 import { Props } from './Props';
 
@@ -28,6 +30,10 @@ export class City {
   readonly props: Props;
   readonly cars: ParkedCars;
   readonly half: number; // half size of the drivable area
+  readonly decor: CityDecor;
+  /** centre of the Times-Square crossing */
+  readonly timesSquare: THREE.Vector3;
+  private lot = { cx: 0, cz: 0, ts: false };
   private rand = rng(cfg.seed);
   private staticM = new Merger();
   private buildingM = new Merger('facade');
@@ -39,6 +45,9 @@ export class City {
     this.props = new Props(world, scene);
     this.cars = new ParkedCars(world, scene);
     this.half = (cfg.blocks / 2) * P + cfg.roadWidth / 2;
+    this.decor = new CityDecor(rng(cfg.seed + 101), (w, h, d, x, y, z, rotY) => this.boxCollider(w, h, d, x, y, z, 'metal', undefined, rotY));
+    const [ti, tj] = decorConfig.timesSquare;
+    this.timesSquare = new THREE.Vector3(this.roadCoord(ti), 0, this.roadCoord(tj));
     this.build();
   }
 
@@ -117,6 +126,15 @@ export class City {
       this.staticM.box(w * 0.7, 0.15, 1.2, cx, y0 + 3.4, cz + side * (d / 2 + 0.6), this.rand() < 0.5 ? 0x9c5a6a : 0x4f7a78);
     }
     this.boxCollider(w, h, d, cx, y0 + h / 2, cz, 'concrete');
+
+    // facades on the block perimeter face a street: dress them up
+    const edge = cfg.blockSize / 2 - cfg.sidewalkWidth - 0.05;
+    const glass = color === palette.glass;
+    const ts = this.lot.ts ? { x: this.timesSquare.x, z: this.timesSquare.z } : null;
+    if (x1 >= this.lot.cx + edge) this.decor.facade({ n: [1, 0], c: x1, t0: z0, t1: z1, y0, h, glass }, ts);
+    if (x0 <= this.lot.cx - edge) this.decor.facade({ n: [-1, 0], c: x0, t0: z0, t1: z1, y0, h, glass }, ts);
+    if (z1 >= this.lot.cz + edge) this.decor.facade({ n: [0, 1], c: z1, t0: x0, t1: x1, y0, h, glass }, ts);
+    if (z0 <= this.lot.cz - edge) this.decor.facade({ n: [0, -1], c: z0, t0: x0, t1: x1, y0, h, glass }, ts);
   }
 
   private pickBuildingColor() {
@@ -228,6 +246,7 @@ export class City {
     const facade = new THREE.MeshLambertMaterial({ vertexColors: true, map: windowTexture() });
     const buildings = this.buildingM.build(facade)!;
     this.scene.add(buildings);
+    this.decor.build(this.scene);
     this.cars.finish();
   }
 
@@ -235,7 +254,10 @@ export class City {
     const inner = cfg.blockSize / 2 - cfg.sidewalkWidth;
     const gap = 0.4;
     const pattern = this.rand();
-    const H = () => cfg.minBuildingHeight + Math.pow(this.rand(), 1.4) * (cfg.maxBuildingHeight - cfg.minBuildingHeight);
+    const ts = Math.abs(cx - this.timesSquare.x) < P && Math.abs(cz - this.timesSquare.z) < P;
+    this.lot = { cx, cz, ts };
+    const H = () =>
+      Math.max(ts ? decorConfig.timesSquareMinHeight : 0, cfg.minBuildingHeight + Math.pow(this.rand(), 1.4) * (cfg.maxBuildingHeight - cfg.minBuildingHeight));
     const x0 = cx - inner;
     const x1 = cx + inner;
     const z0 = cz - inner;

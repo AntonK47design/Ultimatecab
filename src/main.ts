@@ -9,7 +9,8 @@ import { debugEnabled } from './debug/DebugPanel';
 
 async function boot() {
   const platform = new LocalPlatform();
-  await Promise.all([RAPIER.init(), platform.init()]);
+  // canvas textures (shop signs, billboards) are drawn with the UI font
+  await Promise.all([RAPIER.init(), platform.init(), document.fonts.load('900 64px Nunito').catch(() => undefined)]);
   const game = new Game(platform, document.getElementById('app')!);
   document.getElementById('loading')?.remove();
   game.start();

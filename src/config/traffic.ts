@@ -9,7 +9,7 @@ export const trafficConfig = {
   brake: 9, // m/s²
   straightChance: 0.5, // at intersections, else left/right
   lookAhead: 15, // m
-  stopGap: 5.5, // m to the obstacle ahead (centre to centre)
+  stopMargin: 1.4, // m gap kept to the obstacle ahead (bumper to bumper)
   laneHalfWidth: 2.1, // m lateral window for obstacles ahead
   honkAfter: 1.2, // s blocked by the taxi before honking
   knockMinDeltaV: 1.5, // taxi velocity change that knocks a traffic car loose
@@ -18,5 +18,5 @@ export const trafficConfig = {
   hazeDist: 85, // m: beyond this a car may appear even straight ahead
   respawnMaxDist: 110,
   recycleDist: 130, // cars further away than this are moved back near the taxi
-  vanChance: 0.25,
+  // vehicle mix: see trafficWeight in src/world/vehicleModels.ts
 };

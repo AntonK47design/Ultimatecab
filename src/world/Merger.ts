@@ -6,12 +6,13 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
  * into a single vertex-coloured geometry: one draw call for a whole city layer.
  * With `uvMode: 'facade'` it writes metre-based UVs so a window-grid texture
  * repeats correctly on every building size; roofs get a plain texel.
+ * With `'keep'` each part keeps its own UVs (texture atlases).
  */
 export class Merger {
   private parts: THREE.BufferGeometry[] = [];
   private col = new THREE.Color();
 
-  constructor(private uvMode: 'none' | 'facade' = 'none') {}
+  constructor(private uvMode: 'none' | 'facade' | 'keep' = 'none') {}
 
   add(geo: THREE.BufferGeometry, color: number | THREE.Color, matrix?: THREE.Matrix4) {
     let g = geo.index ? geo.toNonIndexed() : geo.clone();
@@ -23,7 +24,7 @@ export class Merger {
     for (let i = 0; i < n; i++) c.set([this.col.r, this.col.g, this.col.b], i * 3);
     g.setAttribute('color', new THREE.BufferAttribute(c, 3));
     if (this.uvMode === 'facade') this.facadeUVs(g);
-    else g.deleteAttribute('uv');
+    else if (this.uvMode === 'none') g.deleteAttribute('uv');
     // keep only the attributes every part has
     for (const name of Object.keys(g.attributes)) {
       if (!['position', 'normal', 'color', 'uv'].includes(name)) g.deleteAttribute(name);

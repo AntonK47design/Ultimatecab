@@ -32,6 +32,19 @@ Live: https://antonk47design.github.io/Ultimatecab/ (test track: `?track=test`, 
   combo blips, countdown ticks, cake splat, record jingle.
 - **Text**: Nunito (OFL) with tabular numbers, English/German strings in `src/ui/i18n.ts`.
 
+## City life (added after M2)
+- **Traffic**: lane-following cars on the grid, stop for the taxi, other cars and crossing pedestrians,
+  honk when blocked, get knocked loose by hard hits. Tuning: `src/config/traffic.ts`.
+- **Vehicle types**: sedan, compact, SUV, pickup, van, box truck and bus, shared by traffic and parked cars.
+  Mix weights and colours: `src/world/vehicleModels.ts`.
+- **Taxi damage** (visual only): dents, broken lights, hanging/falling bumpers, tilted roof sign, smoke.
+  Tuning: `src/config/damage.ts`.
+- **Facades**: fire escapes, shop signs, blade signs, green sidewalk sheds and pipe scaffolding with tarp.
+  A bright billboard crossing in the centre with animated screens and news tickers (fictional brands only).
+  Tuning: `src/config/decor.ts`.
+- **Pedestrians**: walk the sidewalks, cross at corners (traffic waits), dive out of the taxi's path,
+  get up and shake a fist. They are never hit or hurt and have no physics body. Tuning: `src/config/pedestrians.ts`.
+
 ## Tuning
 All rules and money values: `src/config/rules.ts`. City layout: `src/config/city.ts`.
 
@@ -41,4 +54,4 @@ All rules and money values: `src/config/rules.ts`. City layout: `src/config/city
 - No camera swing on delivery yet; confetti, cheer and cash sound instead.
 - Parked cars and props are not reset between rounds.
 - The music bus exists but there is no music track yet (planned with the audio milestone).
-- Measured: about 45–65 draw calls in the city.
+- Measured: about 75–100 draw calls and ~135k triangles in the city.

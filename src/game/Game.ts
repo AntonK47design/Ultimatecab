@@ -30,6 +30,8 @@ import { colliderInfo } from '../world/physics';
 import { LightColumn, TargetArrow } from '../world/Targets';
 import { TestTrack } from '../world/TestTrack';
 import { Traffic } from '../world/Traffic';
+import { Pedestrians } from '../world/Pedestrians';
+import { pedestrianConfig } from '../config/pedestrians';
 import { trafficConfig } from '../config/traffic';
 import { Scores, type ScoreEntry } from './Scores';
 import { qualityPixelRatio, settings, vibrate } from './Settings';
@@ -52,6 +54,7 @@ export class Game {
   private city: City | null = null;
   private track: TestTrack | null = null;
   private traffic: Traffic | null = null;
+  private peds: Pedestrians | null = null;
   private damage: TaxiDamage;
   private cam: FollowCamera;
   private audio = new VehicleAudio();
@@ -154,6 +157,9 @@ export class Game {
       this.passengers.reset(this.taxi.position);
       this.traffic = new Traffic(this.world, this.scene, trafficConfig.count[settings.quality] ?? 12, this.taxi.position);
       this.traffic.onHonk = (at) => this.sfx.honk(at);
+      this.peds = new Pedestrians(this.scene, pedestrianConfig.count[settings.quality] ?? 40, this.taxi.position);
+      this.peds.onScream = (_at, pitch) => this.voices.say('scream', pitch);
+      this.peds.onScold = (_at, pitch) => this.voices.say('scold', pitch);
       this.stunts = new Stunts([...this.city.cars.cars, ...this.traffic.cars]);
       this.stunts.onStunt = (e) => this.onStunt(e);
     }
@@ -365,6 +371,8 @@ export class Game {
       this.city.props.sync();
       this.city.cars.sync();
       this.traffic?.sync();
+      this.city.decor.update(frameDt);
+      if (this.peds && this.traffic) this.peds.update(frameDt, this.taxi.renderPos, this.taxi.velocity, this.traffic.cars, this.cam.camera.position);
     }
 
     if (this.state === 'menu') this.updateMenuCamera(frameDt);
@@ -464,7 +472,7 @@ export class Game {
   private physicsStep(dt: number) {
     const input = this.state === 'playing' ? this.input.state : this.state === 'ended' ? BRAKE_INPUT : NO_INPUT;
     this.taxi.step(dt, input);
-    if (this.traffic && this.city) this.traffic.step(dt, this.taxi.position, this.taxi.forward, this.city.cars.cars);
+    if (this.traffic && this.city) this.traffic.step(dt, this.taxi.position, this.taxi.forward, this.city.cars.cars, this.peds?.onRoad);
     this.world.step(this.events);
     this.simTime += dt;
     this.taxi.snapshot();
