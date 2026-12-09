@@ -10,6 +10,8 @@ export interface TaxiMesh {
   wheelSpins: THREE.Group[]; // spin (x rotation)
   /** body paint (garage colour) */
   paint: THREE.MeshLambertMaterial;
+  /** underside of the wheel wells in body space (wheels are clamped below it) */
+  wellTop: number;
 }
 
 /** Pivot height of the body sway (≈ wheel centre height), relative to the chassis origin. */
@@ -19,10 +21,10 @@ export const WELL_TOP_Y = 0.16;
 /** Half length of each wheel-well opening (room for a 35° steered front wheel). */
 const WELL_HALF = 0.56;
 
-const mat = (color: number, emissive = 0) => new THREE.MeshLambertMaterial({ color, emissive, flatShading: true });
+export const mat = (color: number, emissive = 0) => new THREE.MeshLambertMaterial({ color, emissive, flatShading: true });
 
 /** Convex faceted solid. Points are given for x ≥ 0; with `mirror` they are mirrored to −x. */
-function hull(pts: [number, number, number][], m: THREE.Material, mirror = true) {
+export function hull(pts: [number, number, number][], m: THREE.Material, mirror = true) {
   const v: THREE.Vector3[] = [];
   for (const [x, y, z] of pts) {
     v.push(new THREE.Vector3(x, y, z));
@@ -32,12 +34,12 @@ function hull(pts: [number, number, number][], m: THREE.Material, mirror = true)
 }
 
 /** One side piece (x from xi to xo), mirrored to the other side as a second mesh. */
-function sidePair(pts: [number, number, number][], m: THREE.Material, parent: THREE.Object3D) {
+export function sidePair(pts: [number, number, number][], m: THREE.Material, parent: THREE.Object3D) {
   parent.add(hull(pts, m, false));
   parent.add(hull(pts.map(([x, y, z]) => [-x, y, z] as [number, number, number]), m, false));
 }
 
-function box(w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z = 0) {
+export function box(w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z = 0) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
   mesh.position.set(x, y, z);
   return mesh;
@@ -50,7 +52,7 @@ function box(w: number, h: number, d: number, m: THREE.Material, x = 0, y = 0, z
  * the tyres tuck into the wells instead of cutting through the sheet metal.
  * Forward is −Z. Ground sits at y ≈ −0.8 relative to the chassis origin.
  */
-export function buildTaxiMesh(wheelLocal: THREE.Vector3[], wheelRadius: number): TaxiMesh {
+export function buildTaxiMesh(wheelLocal: THREE.Vector3[], wheelRadius: number, london = false): TaxiMesh {
   const root = new THREE.Group();
   const bodyPivot = new THREE.Group();
   bodyPivot.position.y = BODY_PIVOT_Y;
@@ -59,14 +61,14 @@ export function buildTaxiMesh(wheelLocal: THREE.Vector3[], wheelRadius: number):
   body.position.y = -BODY_PIVOT_Y;
   bodyPivot.add(body);
 
-  const yellow = mat(palette.taxi);
+  const yellow = mat(london ? 0x1e1e24 : palette.taxi);
   const dark = mat(palette.trim);
   const well = mat(0x1d1b22);
   const glass = mat(0x2d3346);
   const chrome = mat(0xd9d4c7);
   const light = mat(0xfff6d8, 0x7a6d48);
   const tail = mat(0xff4a4a, 0x401010);
-  const sign = mat(0xfff3c4, 0x4a3e14);
+  const sign = london ? mat(0xffb23a, 0x6a3a08) : mat(0xfff3c4, 0x4a3e14);
 
   const zF = wheelLocal[0].z; // front axle
   const zR = wheelLocal[2].z; // rear axle
@@ -78,8 +80,8 @@ export function buildTaxiMesh(wheelLocal: THREE.Vector3[], wheelRadius: number):
   const XO = 0.93; // outer body half-width
   const bot = -0.42;
   const deck = 0.26;
-  const zFront = -2.24;
-  const zBack = 2.18;
+  const zFront = london ? -2.12 : -2.24;
+  const zBack = london ? 2.06 : 2.18;
 
   // dark core: the inside of the wheel wells
   body.add(hull([[XI, bot + 0.04, zFront + 0.1], [XI, bot + 0.04, zBack - 0.1], [XI, WELL_TOP_Y + 0.02, zFront + 0.15], [XI, WELL_TOP_Y + 0.02, zBack - 0.15]], well));
@@ -123,26 +125,38 @@ export function buildTaxiMesh(wheelLocal: THREE.Vector3[], wheelRadius: number):
   body.add(hull([[XO - 0.12, bot + 0.06, zFront], [XO - 0.12, WELL_TOP_Y - 0.05, zFront], [XO, bot, zFront + 0.12], [XO, WELL_TOP_Y, zFront + 0.12]], yellow));
   body.add(hull([[XO - 0.12, bot + 0.06, zBack], [XO - 0.12, WELL_TOP_Y - 0.05, zBack], [XO, bot, zBack - 0.1], [XO, WELL_TOP_Y, zBack - 0.1]], yellow));
 
-  // side stripe (plain dark band, no checker pattern) on the middle panel and fenders
-  sidePair([[XO, -0.06, fB + 0.02], [XO + 0.015, -0.06, fB + 0.02], [XO, 0.02, fB], [XO + 0.015, 0.02, fB], [XO, -0.06, rA - 0.02], [XO + 0.015, -0.06, rA - 0.02], [XO, 0.02, rA], [XO + 0.015, 0.02, rA]], dark, body);
+  // side stripe (plain dark band, no checker pattern; chrome on the London cab) on the middle panel and fenders
+  sidePair([[XO, -0.06, fB + 0.02], [XO + 0.015, -0.06, fB + 0.02], [XO, 0.02, fB], [XO + 0.015, 0.02, fB], [XO, -0.06, rA - 0.02], [XO + 0.015, -0.06, rA - 0.02], [XO, 0.02, rA], [XO + 0.015, 0.02, rA]], london ? chrome : dark, body);
 
-  // cabin: glass trapezoid with yellow roof and B-pillar
-  body.add(hull([[0.8, deck, -0.78], [0.8, deck, 1.25], [0.68, 0.62, -0.3], [0.68, 0.62, 0.95]], glass));
-  body.add(hull([[0.72, 0.6, -0.36], [0.72, 0.6, 1.0], [0.66, 0.7, -0.28], [0.66, 0.7, 0.94]], yellow));
-  sidePair([[0.795, deck, 0.12], [0.815, deck, 0.12], [0.795, deck, 0.3], [0.815, deck, 0.3], [0.68, 0.61, 0.14], [0.7, 0.61, 0.14], [0.68, 0.61, 0.3], [0.7, 0.61, 0.3]], yellow, body);
+  if (london) {
+    // tall upright cabin with a high, long roof (room for a top hat)
+    body.add(hull([[0.8, deck, -0.72], [0.8, deck, 1.32], [0.74, 0.92, -0.52], [0.74, 0.92, 1.22]], glass));
+    body.add(hull([[0.78, 0.9, -0.6], [0.78, 0.9, 1.28], [0.7, 1.04, -0.5], [0.7, 1.04, 1.18]], yellow));
+    sidePair([[0.795, deck, 0.2], [0.815, deck, 0.2], [0.795, deck, 0.38], [0.815, deck, 0.38], [0.74, 0.91, 0.22], [0.76, 0.91, 0.22], [0.74, 0.91, 0.38], [0.76, 0.91, 0.38]], yellow, body);
+  } else {
+    // cabin: glass trapezoid with yellow roof and B-pillar
+    body.add(hull([[0.8, deck, -0.78], [0.8, deck, 1.25], [0.68, 0.62, -0.3], [0.68, 0.62, 0.95]], glass));
+    body.add(hull([[0.72, 0.6, -0.36], [0.72, 0.6, 1.0], [0.66, 0.7, -0.28], [0.66, 0.7, 0.94]], yellow));
+    sidePair([[0.795, deck, 0.12], [0.815, deck, 0.12], [0.795, deck, 0.3], [0.815, deck, 0.3], [0.68, 0.61, 0.14], [0.7, 0.61, 0.14], [0.68, 0.61, 0.3], [0.7, 0.61, 0.3]], yellow, body);
+  }
   // belt line under the windows
   body.add(hull([[0.82, deck - 0.01, -0.8], [0.82, deck - 0.01, 1.27], [0.81, deck + 0.06, -0.76], [0.81, deck + 0.06, 1.24]], yellow));
 
   // bumpers, grille, lights
   body.add(box(1.92, 0.16, 0.16, chrome, 0, -0.34, zFront - 0.05));
   body.add(box(1.92, 0.16, 0.16, chrome, 0, -0.34, zBack + 0.05));
-  body.add(box(0.8, 0.16, 0.05, dark, 0, -0.1, zFront - 0.01));
+  if (london) body.add(box(0.62, 0.34, 0.06, chrome, 0, -0.02, zFront - 0.02)); // tall upright grille
+  else body.add(box(0.8, 0.16, 0.05, dark, 0, -0.1, zFront - 0.01));
   body.add(box(0.3, 0.15, 0.05, light, -0.6, -0.08, zFront - 0.01));
   body.add(box(0.3, 0.15, 0.05, light, 0.6, -0.08, zFront - 0.01));
   body.add(box(0.26, 0.13, 0.05, tail, -0.62, -0.06, zBack + 0.01));
   body.add(box(0.26, 0.13, 0.05, tail, 0.62, -0.06, zBack + 0.01));
-  // roof sign
-  body.add(hull([[0.36, 0.7, 0.12], [0.36, 0.7, 0.44], [0.3, 0.94, 0.16], [0.3, 0.94, 0.4]], sign));
+  // roof sign (London: small amber lamp at the front of the roof)
+  const signMesh = london
+    ? hull([[0.24, 1.04, -0.46], [0.24, 1.04, -0.26], [0.19, 1.17, -0.44], [0.19, 1.17, -0.28]], sign)
+    : hull([[0.36, 0.7, 0.12], [0.36, 0.7, 0.44], [0.3, 0.94, 0.16], [0.3, 0.94, 0.4]], sign);
+  signMesh.userData.sign = true;
+  body.add(signMesh);
 
   // wheels: 8-sided tyres, 5-sided hubs
   const tireGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.32, 8);
@@ -165,7 +179,7 @@ export function buildTaxiMesh(wheelLocal: THREE.Vector3[], wheelRadius: number):
     wheelSpins.push(spin);
   }
 
-  return { root, bodyPivot, body, wheelPivots, wheelSpins, paint: yellow };
+  return { root, bodyPivot, body, wheelPivots, wheelSpins, paint: yellow, wellTop: WELL_TOP_Y };
 }
 
 /** Soft round blob shadow (no shadow maps). */

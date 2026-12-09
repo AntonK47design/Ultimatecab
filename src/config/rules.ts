@@ -48,7 +48,16 @@ export const rules = {
   cakeDamagePerDeltaV: 0.09, // health lost per m/s of impact
   cakeLandingDamage: 0.012, // per m/s landing speed above 4
   partyMultiplier: 3,
-  wishWeights: { none: 1, rush: 1, cake: 1, party: 1 } as Record<string, number>,
+  touristTip: 24, // sight passed on the way
+  touristRadius: 27, // m from a block-centre sight (= driving along any side of the block)
+  touristRadiusRoad: 14, // m from a sight on a crossing (Times Square)
+  grandpaTip: 28, // he slept through the whole ride
+  grandpaHorn: 0.55, // sleep lost per honk
+  grandpaBrakeSpeed: 11, // m/s: full braking above this is a "Vollbremsung" ...
+  grandpaBrakeDrain: 1.6, // ... and drains this much sleep per second
+  grandpaCrash: 0.07, // sleep lost per m/s of a hard crash
+  grandpaLanding: 0.06, // sleep lost per m/s of landing speed above 5
+  wishWeights: { none: 1, rush: 1, cake: 1, party: 1, tourist: 1, grandpa: 1 } as Record<string, number>,
 };
 
-export type Wish = 'none' | 'rush' | 'cake' | 'party';
+export type Wish = 'none' | 'rush' | 'cake' | 'party' | 'tourist' | 'grandpa';

@@ -1,5 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import { rules } from '../config/rules';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import { cityConfig as cfg, cityPitch as P } from '../config/city';
 import { palette } from '../config/palette';
@@ -9,7 +10,7 @@ import { CityDecor } from './CityDecor';
 import { decorConfig } from '../config/decor';
 import { GROUP_STATIC, tagCollider, type ImpactMaterial, type Surface } from './physics';
 import { Props } from './Props';
-import type { District } from '../config/districts';
+import { districts, type District, type DistrictId } from '../config/districts';
 
 
 const has = (list: [number, number][], i: number, j: number) => list.some(([a, b]) => a === i && b === j);
@@ -41,6 +42,10 @@ export class City {
   readonly parkSpots: THREE.Vector3[] = [];
   private lot = { cx: 0, cz: 0, ts: false };
   private rand: () => number;
+  /** tunnel gates at the city edge to the other districts (open = unlocked) */
+  readonly portals: { pos: THREE.Vector3; out: THREE.Vector3; to: DistrictId; open: boolean }[] = [];
+  /** places a tourist wants to see (touched within `radius`) */
+  readonly sights: { pos: THREE.Vector3; radius: number }[] = [];
   /** landmark position (ambience centre outside Midtown) */
   readonly landmarkPos: THREE.Vector3;
   private staticM = new Merger('none', cfg.chunkSize);
@@ -50,6 +55,7 @@ export class City {
     private world: RAPIER.World,
     private scene: THREE.Scene,
     readonly district: District,
+    private isOpen: (d: District) => boolean = () => true,
   ) {
     const d = district;
     this.rand = rng(d.seed);
@@ -62,6 +68,16 @@ export class City {
     this.timesSquare = new THREE.Vector3(this.roadCoord(ti), 0, this.roadCoord(tj));
     this.landmarkPos = new THREE.Vector3(this.blockCenter(d.landmarkBlock[0]), 0, this.blockCenter(d.landmarkBlock[1]));
     this.build();
+    const bc = (b: [number, number]) => new THREE.Vector3(this.blockCenter(b[0]), 0, this.blockCenter(b[1]));
+    const R = rules.touristRadius;
+    this.sights.push({ pos: this.landmarkPos.clone(), radius: R });
+    for (const b of d.plazaBlocks) this.sights.push({ pos: bc(b), radius: R });
+    if (d.parkBlocks.length) {
+      const c = new THREE.Vector3();
+      for (const b of d.parkBlocks) c.add(bc(b));
+      this.sights.push({ pos: c.divideScalar(d.parkBlocks.length), radius: d.parkBlocks.length > 1 ? R * 1.6 : R });
+    }
+    if (d.timesSquare) this.sights.push({ pos: this.timesSquare.clone(), radius: rules.touristRadiusRoad });
   }
 
   /** Road centre-line coordinate k (0..blocks). */
@@ -276,6 +292,12 @@ export class City {
     }
 
     if (this.district.elevatedAvenue >= 0) this.buildElevated(this.roadCoord(this.district.elevatedAvenue));
+
+    // tunnel gates to the other districts at the ends of the middle avenue / street (north, east, west)
+    const sides: [number, number][] = [[0, -1], [1, 0], [-1, 0]];
+    districts
+      .filter((d) => d.id !== this.district.id)
+      .forEach((d, i) => this.buildPortal(sides[i], d, ring));
 
     // build meshes (one per render chunk and material)
     this.decor.build(this.scene); // before the static layer: decor adds its metal parts to it
@@ -514,6 +536,69 @@ export class City {
     this.ramp(cx - 6.5, cz - 2.78, y, 5, 7, 2.6, 0, 0x8a8f96);
     // a loose box in the lane to jump over
     this.ramp(cx + 6.5, cz + 1.5, y, 5, 4, 0.9, Math.PI / 2, 0x8a8f96);
+  }
+
+  /** Tunnel mouth in the boundary wall with a sign; a shutter when the district is still locked. */
+  private buildPortal([ox, oz]: [number, number], to: District, ring: number) {
+    const open = this.isOpen(to);
+    const mid = this.roadCoord(cfg.blocks / 2);
+    const out = new THREE.Vector3(ox, 0, oz);
+    const wall = ring; // inner face of the boundary wall
+    const at = (along: number, depth: number) => new THREE.Vector3(ox !== 0 ? ox * depth : mid + along, 0, oz !== 0 ? oz * depth : mid + along);
+    this.portals.push({ pos: at(0, wall), out, to: to.id, open });
+    const rot = ox !== 0 ? Math.PI / 2 : 0; // boxes are laid out across x, then turned for east/west
+    const W = cfg.roadWidth;
+    const stone = 0x8a7f74;
+    // pillars and lintel
+    for (const side of [-1, 1]) {
+      const p = at(side * (W / 2 + 1.3), wall - 1.4);
+      this.staticM.box(2.6, 10, 2.8, p.x, 5, p.z, stone, rot);
+      this.boxCollider(ox !== 0 ? 2.8 : 2.6, 10, ox !== 0 ? 2.6 : 2.8, p.x, 5, p.z, 'concrete');
+    }
+    const l = at(0, wall - 1.4);
+    this.staticM.box(W + 5.2, 2.2, 2.8, l.x, 9.1, l.z, stone, rot);
+    // the dark tunnel (or the closed shutter), with a strip of lights around an open mouth
+    const t = at(0, wall - 0.05);
+    this.staticM.box(W, 8, 0.3, t.x, 4, t.z, open ? 0x141218 : 0x6b6670, rot);
+    if (open) {
+      const g = at(0, wall - 0.3);
+      this.staticM.box(W, 0.3, 0.3, g.x, 7.7, g.z, 0xffd84a, rot);
+    } else {
+      for (let y = 0.6; y < 8; y += 0.9) {
+        const g = at(0, wall - 0.25);
+        this.staticM.box(W, 0.12, 0.12, g.x, y, g.z, 0x4f4a55, rot);
+      }
+    }
+    // sign: district name (and a padlock when locked)
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 96;
+    const g = c.getContext('2d')!;
+    g.fillStyle = open ? '#2b2733' : '#5b5470';
+    g.beginPath();
+    g.roundRect(0, 0, 512, 96, 24);
+    g.fill();
+    g.fillStyle = open ? '#ffc21a' : '#d8d1c5';
+    g.font = '900 56px Nunito, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(to.name.toUpperCase(), 256 + (open ? 0 : 24), 52);
+    if (!open) {
+      // padlock
+      g.fillRect(28, 46, 40, 32);
+      g.lineWidth = 8;
+      g.strokeStyle = g.fillStyle;
+      g.beginPath();
+      g.arc(48, 46, 12, Math.PI, 0);
+      g.stroke();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(W + 2, (W + 2) * (96 / 512)), new THREE.MeshBasicMaterial({ map: tex, fog: false }));
+    const sp = at(0, wall - 2.9);
+    sign.position.set(sp.x, 9.1, sp.z);
+    sign.lookAt(sp.x - ox, 9.1, sp.z - oz);
+    this.scene.add(sign);
   }
 
   /** Elevated train along an avenue: steel deck on columns at the curbs, a parked train on top. */

@@ -5,6 +5,7 @@ import type { Career } from '../game/Career';
 import { rules } from '../config/rules';
 import { careerConfig, MAX_LEVEL, UPGRADES, type UpgradeId } from '../config/career';
 import { districts, type District, type DistrictId } from '../config/districts';
+import { cars, type CarId } from '../config/cars';
 import { saveSettings, settings, type Quality } from '../game/Settings';
 import { lang, money, t, type StringKey } from './i18n';
 import { el } from './Overlay';
@@ -53,6 +54,12 @@ const LOGO = `<div class="logo"><span class="logo-a">TAXI</span><span class="log
 const svg = (d: string, cls = 'ico') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="${d}"/></svg>`;
 const ICON_CUP = svg('M6 3h12v2h3v3a4 4 0 0 1-4 4h-.4A5 5 0 0 1 13 15v3h3v3H8v-3h3v-3a5 5 0 0 1-3.6-3H7a4 4 0 0 1-4-4V5h3V3zm12 4v3a2 2 0 0 0 1-2V7h-1zM5 7v1a2 2 0 0 0 1 2V7H5z');
 const ICON_CAB = svg('M9 3h6v2h1.5a2 2 0 0 1 1.9 1.4L19.6 10H21v2h-.5v6a1 1 0 0 1-1 1H18a1 1 0 0 1-1-1v-1H7v1a1 1 0 0 1-1 1H4.5a1 1 0 0 1-1-1v-6H3v-2h1.4l1.2-3.6A2 2 0 0 1 7.5 5H9V3zm-1.5 4-1 3h11l-1-3h-9zM7 13a1.3 1.3 0 1 0 0 2.6A1.3 1.3 0 0 0 7 13zm10 0a1.3 1.3 0 1 0 0 2.6A1.3 1.3 0 0 0 17 13z');
+/** side views of the garage vehicles (facing left) */
+const CAR_ICON: Record<CarId, string> = {
+  cab: svg('M1.5 13.5 3 10h3.5l2-3.5h6l2 3.5H20l2.5 1.2v3.3h-2a2.3 2.3 0 0 0-4.6 0H8.1a2.3 2.3 0 0 0-4.6 0H1.5zM9.4 7.8 8 10h3.4V7.8zm3.2 0V10H16l-1.3-2.2zM5.8 16.2a1.5 1.5 0 1 1 0 .01zm12.4 0a1.5 1.5 0 1 1 0 .01zM11 4.5h2.5v1.5H11z', 'car-ico'),
+  london: svg('M2 14v-3l2-1 1.2-4.5h12.6L19 10l2 1v3h-1.6a2.3 2.3 0 0 0-4.6 0H9.2a2.3 2.3 0 0 0-4.6 0zm4.6-7.2L6 10h5V6.8zm6 0V10H17l-.8-3.2zM6.9 16.2a1.5 1.5 0 1 1 0 .01zm10.2 0a1.5 1.5 0 1 1 0 .01zM6.5 4h2v1.3h-2z', 'car-ico'),
+  vespa: svg('M5 14.2a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2zm0 1.7a.9.9 0 1 1 0 1.8.9.9 0 0 1 0-1.8zm14-1.7a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2zm0 1.7a.9.9 0 1 1 0 1.8.9.9 0 0 1 0-1.8zM4 6h3.5v1.4H6.2l1.7 6.4 1.4 2.2h4.2c.3-2.2 1.8-4 4-4.5V9.8h4v1.6l-1.5 1.1a4.3 4.3 0 0 1 2 2.7l-1.5.4A3 3 0 0 0 16 16.8l-.2.7H8.4l-2.3-3.7L4.9 7.4H4z', 'car-ico'),
+};
 const STAR = 'M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z';
 const ICON_LOCK = svg('M7 10V7a5 5 0 0 1 10 0v3h1.5a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1H7zm2.5 0h5V7a2.5 2.5 0 0 0-5 0v3z');
 const ICON_PIN = svg('M12 2a7 7 0 0 1 7 7c0 5-7 13-7 13S5 14 5 9a7 7 0 0 1 7-7zm0 4.3A2.7 2.7 0 1 0 12 11.7 2.7 2.7 0 0 0 12 6.3z');
@@ -67,6 +74,9 @@ const fill = (s: string, v: Record<string, string>) => s.replace(/\{(\w+)\}/g, (
 export class Screens {
   private root: HTMLDivElement;
   private current: ScreenName = 'none';
+  get screen() {
+    return this.current;
+  }
   private previous: ScreenName = 'start';
   private sfx = new GameSfx();
   private result: RoundResult | null = null;
@@ -147,6 +157,13 @@ export class Screens {
         if (this.career.buyUpgrade(btn.dataset.u as UpgradeId)) {
           this.hooks.moneySfx();
           this.hooks.garageChanged();
+        }
+        this.show('garage');
+        break;
+      case 'car':
+        if (this.career.chooseCar(btn.dataset.c as CarId)) {
+          this.hooks.garageChanged();
+          if (btn.dataset.buy) this.hooks.moneySfx();
         }
         this.show('garage');
         break;
@@ -374,9 +391,23 @@ export class Screens {
               </button>`;
           })
           .join('');
+        const carCards = cars
+          .map((m) => {
+            const own = c.ownsCar(m.id);
+            const on = c.car.id === m.id;
+            const can = own || c.bank >= m.price;
+            return `<button class="paint car ${on ? 'on' : ''}" data-act="car" data-c="${m.id}" ${own ? '' : 'data-buy="1"'} ${can ? '' : 'disabled'}>
+                ${CAR_ICON[m.id]}
+                <span class="pname">${t(`car_${m.id}` as StringKey)}</span>
+                <span class="cinfo">${t(`carinfo_${m.id}` as StringKey)}</span>
+                <span class="pprice">${on ? t('equipped') : own ? t('owned') : money(m.price)}</span>
+              </button>`;
+          })
+          .join('');
         this.root.innerHTML = `
           <div class="panel garage">
             <h1>${t('garage')} <span class="bank-inline">${ICON_COIN}${money(c.bank)}</span></h1>
+            <div class="cars">${carCards}</div>
             <div class="upgs">${ups}</div>
             <h2>${t('paintJobs')}</h2>
             <div class="paints">${paints}</div>

@@ -12,6 +12,14 @@ const HATS: Look['hat'][] = ['none', 'none', 'cap', 'beanie', 'bun'];
 
 const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
 
+/** Wish-specific looks: grey-haired grandpa with a low voice, tourists in caps. */
+export function lookFor(wish: Wish): Look {
+  const l = randomLook();
+  if (wish === 'grandpa') return { ...l, hair: '#d9d6cf', hat: 'none', pants: '#5b5470', voicePitch: 95 + Math.random() * 30 };
+  if (wish === 'tourist') return { ...l, hat: 'cap', shirt: pick(['#ff8a3d', '#1fd1c1', '#ff3d7f', '#8ec5f2']) };
+  return l;
+}
+
 export function randomLook(): Look {
   return {
     skin: pick(SKINS),
@@ -48,7 +56,7 @@ export class Passenger {
   constructor(
     readonly wish: Wish,
     readonly blocks: number,
-    look = randomLook(),
+    look = lookFor(wish),
   ) {
     this.look = look;
     const m = new Merger();

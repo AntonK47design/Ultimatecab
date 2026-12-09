@@ -63,17 +63,18 @@ export class LightColumn {
   private mat: THREE.ShaderMaterial;
   private t = 0;
 
-  constructor(scene: THREE.Scene) {
-    const geo = new THREE.CylinderGeometry(2.6, 2.6, 80, 16, 1, true);
-    geo.translate(0, 40, 0);
+  constructor(scene: THREE.Scene, color: number = palette.accent, radius = 2.6, height = 80) {
+    const geo = new THREE.CylinderGeometry(radius, radius, height, 16, 1, true);
+    geo.translate(0, height / 2, 0);
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { uColor: { value: new THREE.Color(palette.accent) }, uTime: { value: 0 } },
+      uniforms: { uColor: { value: new THREE.Color(color) }, uTime: { value: 0 }, uHeight: { value: height } },
       vertexShader: /* glsl */ `
+        uniform float uHeight;
         varying float vH;
         varying vec3 vN;
         varying vec3 vView;
         void main() {
-          vH = position.y / 80.0;
+          vH = position.y / uHeight;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           vN = normalize(normalMatrix * normal);
           vView = normalize(-mv.xyz);

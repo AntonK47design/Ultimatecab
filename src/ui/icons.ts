@@ -91,6 +91,45 @@ export function drawWishIcon(g: CanvasRenderingContext2D, wish: Wish, x: number,
       star(g, 84, 22, 12);
       break;
     }
+    case 'tourist': {
+      // camera
+      g.fillStyle = ink;
+      g.fillRect(30, 22, 26, 14);
+      g.beginPath();
+      g.roundRect(8, 30, 84, 56, 10);
+      g.fill();
+      g.fillStyle = '#1fd1c1';
+      g.beginPath();
+      g.arc(50, 58, 22, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#ffffff';
+      g.beginPath();
+      g.arc(50, 58, 12, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#ffc21a';
+      g.fillRect(70, 37, 14, 8);
+      break;
+    }
+    case 'grandpa': {
+      // Zzz
+      g.fillStyle = '#7c9bb5';
+      g.strokeStyle = ink;
+      g.lineWidth = 5;
+      const z = (x: number, y: number, s: number) => {
+        g.beginPath();
+        g.moveTo(x, y);
+        g.lineTo(x + s, y);
+        g.lineTo(x, y + s);
+        g.lineTo(x + s, y + s);
+        g.lineWidth = s * 0.28;
+        g.strokeStyle = ink;
+        g.stroke();
+      };
+      z(8, 52, 40);
+      z(52, 30, 28);
+      z(78, 10, 18);
+      break;
+    }
     default: {
       // plain fare: dollar coin
       g.fillStyle = '#ffc21a';

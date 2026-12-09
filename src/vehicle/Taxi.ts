@@ -12,7 +12,9 @@ import {
 } from '../world/physics';
 import { Gearbox } from './Gearbox';
 import { Spring } from './Spring';
-import { BODY_PIVOT_Y, WELL_TOP_Y, buildBlobShadow, buildTaxiMesh, type TaxiMesh } from './taxiMesh';
+import { BODY_PIVOT_Y, buildBlobShadow, buildTaxiMesh, type TaxiMesh } from './taxiMesh';
+import { buildVespaMesh } from './vespaMesh';
+import { cars, type CarModel } from '../config/cars';
 
 const DEG = Math.PI / 180;
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
@@ -40,7 +42,8 @@ export interface Wheel {
 export class Taxi {
   readonly body: RAPIER.RigidBody;
   readonly colliders: RAPIER.Collider[] = [];
-  readonly mesh: TaxiMesh;
+  mesh: TaxiMesh;
+  model: CarModel = cars[0];
   readonly shadow: THREE.Mesh;
   readonly gearbox = new Gearbox();
   readonly wheels: Wheel[];
@@ -103,32 +106,11 @@ export class Taxi {
     this.body = world.createRigidBody(desc);
     this.applyMassProperties();
 
-    const chassisParts: [number, number, number, number, number, number][] = [
-      // hx, hy, hz, x, y, z
-      [0.95, 0.32, 2.25, 0, -0.12, 0],
-      [0.78, 0.24, 1.0, 0, 0.5, 0.2],
-    ];
-    for (const [hx, hy, hz, x, y, z] of chassisParts) {
-      const cd = RAPIER.ColliderDesc.cuboid(hx, hy, hz)
-        .setTranslation(x, y, z)
-        .setDensity(0)
-        .setFriction(0.2)
-        .setRestitution(0.25)
-        .setCollisionGroups(GROUP_CHASSIS)
-        .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
-        .setContactForceEventThreshold(8000);
-      const c = world.createCollider(cd, this.body);
-      tagCollider(c, { material: 'metal' });
-      this.colliders.push(c);
-    }
+    this.createColliders();
 
     const wl = (x: number, z: number) => new THREE.Vector3(x, cfg.wheelAttachY, z);
-    const locals = [
-      wl(-cfg.wheelX, cfg.wheelZFront),
-      wl(cfg.wheelX, cfg.wheelZFront),
-      wl(-cfg.wheelX, cfg.wheelZRear),
-      wl(cfg.wheelX, cfg.wheelZRear),
-    ];
+    const M = this.model;
+    const locals = [wl(-M.wheelX, M.wheelZFront), wl(M.wheelX, M.wheelZFront), wl(-M.wheelX, M.wheelZRear), wl(M.wheelX, M.wheelZRear)];
     this.wheels = locals.map((local, i) => ({
       local,
       front: i < 2,
@@ -146,8 +128,57 @@ export class Taxi {
 
     this.mesh = buildTaxiMesh(locals, cfg.wheelRadius);
     scene.add(this.mesh.root);
-    this.shadow = buildBlobShadow(2.7, 5.3);
+    this.shadow = buildBlobShadow(1, 1);
+    this.shadow.geometry.scale(M.shadow[0], 1, M.shadow[1]);
     scene.add(this.shadow);
+    this.snapshot();
+    this.snapshot();
+  }
+
+  private createColliders() {
+    for (const [hx, hy, hz, x, y, z] of this.model.chassis) {
+      const cd = RAPIER.ColliderDesc.cuboid(hx, hy, hz)
+        .setTranslation(x, y, z)
+        .setDensity(0)
+        .setFriction(0.2)
+        .setRestitution(0.25)
+        .setCollisionGroups(GROUP_CHASSIS)
+        .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
+        .setContactForceEventThreshold(8000 * (cfg.mass / 1200));
+      const c = this.world.createCollider(cd, this.body);
+      tagCollider(c, { material: 'metal' });
+      this.colliders.push(c);
+    }
+  }
+
+  /**
+   * Swaps the vehicle (garage): body mesh, colliders, wheel positions and mass.
+   * The handling values in vehicleConfig must already be set for the new model.
+   */
+  setModel(model: CarModel) {
+    if (model === this.model) return;
+    this.model = model;
+    for (const c of this.colliders) this.world.removeCollider(c, false);
+    this.colliders.length = 0;
+    this.createColliders();
+    this.wheels.forEach((w, i) => w.local.set(i % 2 ? model.wheelX : -model.wheelX, cfg.wheelAttachY, i < 2 ? model.wheelZFront : model.wheelZRear));
+    const scene = this.mesh.root.parent;
+    scene?.remove(this.mesh.root);
+    this.mesh.root.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        o.geometry.dispose();
+        (o.material as THREE.Material).dispose();
+      }
+    });
+    const locals = this.wheels.map((w) => w.local.clone());
+    this.mesh = model.id === 'vespa' ? buildVespaMesh(locals, cfg.wheelRadius) : buildTaxiMesh(locals, cfg.wheelRadius, model.id === 'london');
+    scene?.add(this.mesh.root);
+    const g = this.shadow.geometry as THREE.PlaneGeometry;
+    g.dispose();
+    const ng = new THREE.PlaneGeometry(model.shadow[0], model.shadow[1]);
+    ng.rotateX(-Math.PI / 2);
+    this.shadow.geometry = ng;
+    this.applyMassProperties();
     this.snapshot();
     this.snapshot();
   }
@@ -155,7 +186,7 @@ export class Taxi {
   /** Re-applies mass/centre of mass/inertia (debug panel changes). */
   applyMassProperties() {
     const m = cfg.mass;
-    const [w, h, l] = [1.84, 1.1, 4.5];
+    const [w, h, l] = this.model.dims;
     const s = cfg.inertiaScale;
     const inertia = {
       x: (m / 12) * (h * h + l * l) * s,
@@ -531,7 +562,7 @@ export class Taxi {
       let wellTop = Infinity;
       for (const dx of [-0.16, 0.16]) {
         for (const dz of [-0.3, 0, 0.3]) {
-          this.wellProbe.set(w.local.x + dx, WELL_TOP_Y, w.local.z + dz).applyMatrix4(m.body.matrix).applyMatrix4(m.bodyPivot.matrix);
+          this.wellProbe.set(w.local.x + dx, m.wellTop, w.local.z + dz).applyMatrix4(m.body.matrix).applyMatrix4(m.bodyPivot.matrix);
           wellTop = Math.min(wellTop, this.wellProbe.y);
         }
       }
@@ -540,6 +571,7 @@ export class Taxi {
       const y = w.grounded ? target : p.position.y + (target - p.position.y) * 0.2;
       p.position.y = Math.min(y, maxY);
       p.rotation.y = w.front ? -this.steerAngle : 0;
+      if (this.model.id === 'vespa') p.rotation.z = this.roll.x; // two-wheeler: the wheels lean with the body
       m.wheelSpins[i].rotation.x = w.spin;
     });
 

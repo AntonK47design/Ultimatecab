@@ -20,7 +20,6 @@ interface Loose {
   t: number;
 }
 
-const BODY_HALF = new THREE.Vector3(0.93, 0.42, 2.22);
 const BODY_CENTER_Y = -0.05;
 
 /**
@@ -44,12 +43,29 @@ export class TaxiDamage {
   private dir = new THREE.Vector3();
   private hit = new THREE.Vector3();
 
+  private half = new THREE.Vector3(0.93, 0.42, 2.22);
+
   constructor(
     private mesh: TaxiMesh,
     scene: THREE.Scene,
   ) {
+    this.smoke = new Smoke(scene);
+    this.bind(mesh);
+  }
+
+  /** (Re)scan a body for dentable parts, lights, bumpers and the roof sign (vehicle swap). */
+  bind(mesh: TaxiMesh, half?: [number, number, number]) {
+    for (const l of this.loose) if (l.mesh.parent && l.mesh.parent !== this.mesh.body) l.mesh.parent.remove(l.mesh);
+    this.mesh = mesh;
+    this.parts = [];
+    this.loose = [];
+    this.lights = [];
+    this.sign = null;
+    this.level = 0;
+    this.regions = { front: 0, rear: 0, left: 0, right: 0 };
+    if (half) this.half.set(...half);
     for (const child of mesh.body.children) {
-      if (!(child instanceof THREE.Mesh)) continue;
+      if (!(child instanceof THREE.Mesh) || child.userData.noDent) continue;
       const g = child.geometry as THREE.BufferGeometry;
       const box = g.boundingBox ?? (g.computeBoundingBox(), g.boundingBox!);
       const size = box.getSize(this.v);
@@ -73,7 +89,7 @@ export class TaxiDamage {
         continue;
       }
       // roof sign: the highest part
-      if (box.max.y > 0.9) {
+      if (child.userData.sign) {
         // re-centre so it tilts about its own base, not the car origin
         const c = box.getCenter(new THREE.Vector3());
         c.y = box.min.y;
@@ -84,7 +100,6 @@ export class TaxiDamage {
       const base = Float32Array.from(g.attributes.position.array as ArrayLike<number>);
       this.parts.push({ mesh: child, base, offset: new Float32Array(base.length), origin: pos.clone() });
     }
-    this.smoke = new Smoke(scene);
   }
 
   reset() {
@@ -122,9 +137,9 @@ export class TaxiDamage {
     const n = this.dir.copy(localNormal);
     n.y *= 0.4;
     n.normalize();
-    const tx = Math.abs(n.x) > 1e-4 ? BODY_HALF.x / Math.abs(n.x) : Infinity;
-    const ty = Math.abs(n.y) > 1e-4 ? BODY_HALF.y / Math.abs(n.y) : Infinity;
-    const tz = Math.abs(n.z) > 1e-4 ? BODY_HALF.z / Math.abs(n.z) : Infinity;
+    const tx = Math.abs(n.x) > 1e-4 ? this.half.x / Math.abs(n.x) : Infinity;
+    const ty = Math.abs(n.y) > 1e-4 ? this.half.y / Math.abs(n.y) : Infinity;
+    const tz = Math.abs(n.z) > 1e-4 ? this.half.z / Math.abs(n.z) : Infinity;
     const tHit = Math.min(tx, ty, tz);
     this.hit.copy(n).multiplyScalar(tHit);
     this.hit.y += BODY_CENTER_Y;

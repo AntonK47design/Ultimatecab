@@ -1,6 +1,6 @@
 import { AudioEngine } from './AudioEngine';
 
-export type VoiceLine = 'hail' | 'destination' | 'whee' | 'scream' | 'scold' | 'cheer' | 'ohno' | 'hurry' | 'thanks';
+export type VoiceLine = 'hail' | 'destination' | 'whee' | 'scream' | 'scold' | 'cheer' | 'ohno' | 'hurry' | 'thanks' | 'snore';
 
 /** Vowel formants (F1, F2) for the gibberish syllables. */
 const VOWELS: [number, number][] = [
@@ -66,6 +66,11 @@ export class Voices {
         break;
       case 'hurry':
         for (let i = 0; i < 3; i++) syl(0.08, pitch * 1.2, pitch * 1.3, 0);
+        break;
+      case 'snore':
+        // slow low in-breath and a rattly out-breath
+        syl(0.5, pitch * 0.55, pitch * 0.6, 3, 0.45, false);
+        syl(0.7, pitch * 0.5, pitch * 0.42, 0, 0.55, false);
         break;
       case 'thanks':
         syl(0.12, pitch, pitch * 1.1, 1);

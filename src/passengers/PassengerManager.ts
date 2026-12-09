@@ -24,6 +24,12 @@ export interface Ride {
   late: boolean;
   cakeHealth: number;
   stuntTips: number;
+  /** tourist: the sight to pass and whether it was touched */
+  sight: { pos: THREE.Vector3; radius: number } | null;
+  sightSeen: boolean;
+  /** grandpa: 1 = deep asleep, 0 = awake */
+  sleep: number;
+  awake: boolean;
 }
 
 export interface Delivery {
@@ -41,6 +47,8 @@ export interface PassengerHooks {
   onBoard(ride: Ride): void;
   onDeliver(d: Delivery, at: THREE.Vector3): void;
   onRushLate(ride: Ride): void;
+  onSight(ride: Ride): void;
+  onWake(ride: Ride): void;
 }
 
 const tmp = new THREE.Vector3();
@@ -136,6 +144,56 @@ export class PassengerManager {
     return before - this.ride.cakeHealth;
   }
 
+  /** Sight with the smallest detour on the way (ties broken randomly). */
+  private pickSight(from: THREE.Vector3, to: THREE.Vector3) {
+    let best: { pos: THREE.Vector3; radius: number } | null = null;
+    let bestCost = Infinity;
+    for (const s of this.city.sights) {
+      if (flatDist(s.pos, from) < s.radius + 10 || flatDist(s.pos, to) < s.radius + 10) continue; // must be a real detour
+      const cost = flatDist(from, s.pos) + flatDist(s.pos, to) + Math.random() * 40;
+      if (cost < bestCost) {
+        bestCost = cost;
+        best = s;
+      }
+    }
+    return best ?? this.city.sights[0] ?? null;
+  }
+
+  /**
+   * The ride goes on in another district (driven through a tunnel gate): a new address
+   * a few blocks from the gate, par for the rest of the trip, a new sight for a tourist.
+   */
+  adoptRide(r: Ride, taxiPos: THREE.Vector3) {
+    const pts = this.city.spawnPoints;
+    const near = pts.filter((d) => {
+      const b = this.city.blocksBetween(taxiPos, d.pos);
+      return b >= 3 && b <= 6;
+    });
+    const dest = near[Math.floor(Math.random() * near.length)] ?? pts[Math.floor(Math.random() * pts.length)];
+    const meters = Math.abs(taxiPos.x - dest.pos.x) + Math.abs(taxiPos.z - dest.pos.z);
+    const rest = meters / rules.parSpeed + rules.parExtra;
+    r.dest = dest;
+    r.blocks = Math.max(r.blocks, this.city.blocksBetween(taxiPos, dest.pos));
+    r.par = r.elapsed + rest;
+    if (r.wish === 'rush' && !r.late) {
+      r.rushLeft = Math.max(r.rushLeft, rest * rules.rushParFactor);
+      r.rushTotal = Math.max(r.rushTotal, r.rushLeft);
+    }
+    if (r.wish === 'tourist' && !r.sightSeen) r.sight = this.pickSight(taxiPos, dest.pos);
+    this.ride = r;
+  }
+
+  /** Grandpa loses sleep (horn, full braking, crashes, hard landings). */
+  disturb(amount: number) {
+    const r = this.ride;
+    if (!r || r.wish !== 'grandpa' || r.awake || this.boarding) return;
+    r.sleep = Math.max(0, r.sleep - amount);
+    if (r.sleep <= 0) {
+      r.awake = true;
+      this.hooks.onWake(r);
+    }
+  }
+
   update(dt: number, taxi: Taxi, cameraPos: THREE.Vector3, active: boolean) {
     const taxiPos = taxi.renderPos;
     const stopped = taxi.speed < rules.stopSpeed && taxi.groundedCount > 0;
@@ -175,7 +233,10 @@ export class PassengerManager {
         this.boarding = { w };
         w.p.board(taxiPos);
         const meters = Math.abs(w.spawn.pos.x - w.dest.pos.x) + Math.abs(w.spawn.pos.z - w.dest.pos.z);
-        const par = meters / rules.parSpeed + rules.parExtra;
+        const sight = w.p.wish === 'tourist' ? this.pickSight(w.spawn.pos, w.dest.pos) : null;
+        // the detour to the sight is added to par, so the tourist costs no time bonus
+        const detour = sight ? Math.max(0, flatDist(w.spawn.pos, sight.pos) + flatDist(sight.pos, w.dest.pos) - flatDist(w.spawn.pos, w.dest.pos)) : 0;
+        const par = (meters + detour) / rules.parSpeed + rules.parExtra;
         this.ride = {
           look: w.p.look,
           wish: w.p.wish,
@@ -189,6 +250,10 @@ export class PassengerManager {
           late: false,
           cakeHealth: 1,
           stuntTips: 0,
+          sight,
+          sightSeen: false,
+          sleep: 1,
+          awake: false,
         };
         this.hooks.onBoard(this.ride);
         this.spawnWaiting(taxiPos);
@@ -206,6 +271,10 @@ export class PassengerManager {
           r.late = true;
           this.hooks.onRushLate(r);
         }
+      }
+      if (r.sight && !r.sightSeen && flatDist(r.sight.pos, taxiPos) < r.sight.radius) {
+        r.sightSeen = true;
+        this.hooks.onSight(r);
       }
       if (stopped && flatDist(r.dest.pos, taxiPos) < rules.dropRadius) this.deliver(r, taxi);
     }
@@ -233,6 +302,18 @@ export class PassengerManager {
         break;
       case 'party':
         wishMet = stuntTips > 0;
+        break;
+      case 'tourist':
+        if (r.sightSeen) {
+          wishTip = Math.round(rules.touristTip * m);
+          wishMet = true;
+        }
+        break;
+      case 'grandpa':
+        if (!r.awake) {
+          wishTip = Math.round(rules.grandpaTip * m);
+          wishMet = true;
+        }
         break;
     }
     const extraTime = Math.min(rules.deliveryTimeMax, rules.deliveryTimeBase + rules.deliveryTimePerBlock * r.blocks);

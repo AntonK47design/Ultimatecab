@@ -140,7 +140,7 @@ export class Hud {
     const g = this.wishIcon.getContext('2d')!;
     g.clearRect(0, 0, 64, 64);
     drawWishIcon(g, wish, 4, 4, 56);
-    this.wishLabel.textContent = t(wish);
+    this.wishLabel.textContent = wish === 'tourist' ? t('sightseeing') : wish === 'grandpa' ? t('asleep') : t(wish);
     this.card.dataset.wish = wish;
     this.gauge.classList.toggle('hidden', wish === 'none');
     this.address.textContent = '→ ' + address;

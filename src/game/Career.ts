@@ -1,8 +1,9 @@
+import { carById, type CarId, type CarModel } from '../config/cars';
 import { careerConfig as cc, MAX_LEVEL, type UpgradeId } from '../config/career';
 import { districts, districtById, type District, type DistrictId } from '../config/districts';
 import { Save } from './Save';
 
-export type ChallengeKind = 'deliveries' | 'money' | 'jump' | 'drift' | 'nearMiss' | 'districtMoney';
+export type ChallengeKind = 'deliveries' | 'money' | 'jump' | 'drift' | 'nearMiss' | 'districtMoney' | 'cakes' | 'sights' | 'naps';
 
 export interface Challenge {
   day: string;
@@ -21,6 +22,8 @@ interface CareerData {
   upgrades: Record<UpgradeId, number>;
   paints: string[];
   paint: string;
+  cars: string[];
+  car: string;
   daily: { day: string; streak: number };
   challenge: Challenge | null;
 }
@@ -33,6 +36,8 @@ const fresh = (): CareerData => ({
   upgrades: { engine: 0, tires: 0, meter: 0 },
   paints: ['classic'],
   paint: 'classic',
+  cars: ['cab'],
+  car: 'cab',
   daily: { day: '', streak: 0 },
   challenge: null,
 });
@@ -61,6 +66,8 @@ export class Career {
       const f = fresh();
       this.d = { ...f, ...raw, upgrades: { ...f.upgrades, ...(raw.upgrades ?? {}) }, daily: { ...f.daily, ...(raw.daily ?? {}) } } as CareerData;
       if (!Array.isArray(this.d.paints) || !this.d.paints.includes('classic')) this.d.paints = ['classic', ...(this.d.paints ?? [])];
+      if (!Array.isArray(this.d.cars) || !this.d.cars.includes('cab')) this.d.cars = ['cab', ...(this.d.cars ?? [])];
+      if (!this.d.cars.includes(this.d.car)) this.d.car = 'cab';
     }
     if (!this.unlocked(this.district)) this.d.district = 'midtown';
   }
@@ -170,6 +177,26 @@ export class Career {
     return true;
   }
 
+  get car(): CarModel {
+    return carById(this.d.car);
+  }
+
+  ownsCar(id: CarId) {
+    return this.d.cars.includes(id);
+  }
+
+  /** Buy (if needed) and drive a garage vehicle. */
+  chooseCar(id: CarId) {
+    const c = carById(id);
+    if (!this.ownsCar(id)) {
+      if (!this.spend(c.price)) return false;
+      this.d.cars.push(id);
+    }
+    this.d.car = id;
+    this.save();
+    return true;
+  }
+
   // ------------------------------------------------------------ daily bonus
   /** Bonus waiting today (null if already claimed): amount and the streak day it belongs to. */
   dailyAvailable() {
@@ -200,10 +227,10 @@ export class Career {
     // deterministic per day; district tasks only in unlocked districts
     const n = dayIndex(t);
     const open = districts.filter((d) => this.unlocked(d));
-    const kinds: ChallengeKind[] = ['deliveries', 'money', 'jump', 'drift', 'nearMiss', 'districtMoney'];
+    const kinds: ChallengeKind[] = ['deliveries', 'cakes', 'money', 'jump', 'sights', 'drift', 'nearMiss', 'naps', 'districtMoney'];
     const kind = kinds[n % kinds.length];
     const dist = open[(n >> 1) % open.length];
-    const target = { deliveries: 5, money: 120, jump: 4, drift: 5, nearMiss: 5, districtMoney: Math.round(dist.starGoals[0] * 1.2) }[kind];
+    const target = { deliveries: 5, money: 120, jump: 4, drift: 5, nearMiss: 5, cakes: 3, sights: 2, naps: 2, districtMoney: Math.round(dist.starGoals[0] * 1.2) }[kind];
     this.d.challenge = { day: t, kind, target, district: kind === 'districtMoney' ? dist.id : undefined, done: false };
     this.save();
     return this.d.challenge;

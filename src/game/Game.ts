@@ -1,6 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { audioConfig } from '../config/audio';
+import { cameraConfig } from '../config/camera';
 import { cityConfig } from '../config/city';
 import { gameConfig } from '../config/game';
 import { palette } from '../config/palette';
@@ -45,13 +46,15 @@ import { careerConfig } from '../config/career';
 import { districtById, type District, type DistrictId } from '../config/districts';
 
 /** Car values before garage upgrades. */
-const BASE_CAR = { maxSpeed: vehicleConfig.maxSpeed, launchAccel: vehicleConfig.launchAccel, frontGrip: vehicleConfig.frontGrip, rearGrip: vehicleConfig.rearGrip };
+/** handling as tuned in vehicle.ts: each garage vehicle overrides some of it */
+const BASE_CAR = { ...vehicleConfig };
+const BASE_CAM = { distance: cameraConfig.distance, height: cameraConfig.height, roofHeight: cameraConfig.roofHeight };
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const NO_INPUT: InputState = { left: false, right: false, gas: false, brake: false, horn: false };
 const BRAKE_INPUT: InputState = { ...NO_INPUT, brake: true };
 
-type State = 'menu' | 'playing' | 'paused' | 'ended';
+type State = 'menu' | 'playing' | 'paused' | 'ended' | 'transit';
 
 /** Milestone 2: the core loop – city, passengers with wishes, tips, combo, timer, menus. */
 export class Game {
@@ -79,6 +82,12 @@ export class Game {
   private confetti: Confetti;
   private arrow: TargetArrow;
   private column: LightColumn;
+  /** gold column over the sight a tourist wants to see */
+  private sightColumn: LightColumn;
+  private hornWas = false;
+  private garageAngle = 0.6;
+  private lockedToast = 0;
+  private snoreTimer = 0;
   private passengers: PassengerManager | null = null;
   private stunts: Stunts | null = null;
   private touch: TouchControls;
@@ -90,7 +99,7 @@ export class Game {
   private coreObjs: Set<THREE.Object3D> | null = null;
   private keepBodies = new Set<number>();
   private banked = 0;
-  private roundStats = { jump: 0, drift: 0, nearMiss: 0 };
+  private roundStats = { jump: 0, drift: 0, nearMiss: 0, cakes: 0, sights: 0, naps: 0 };
   private chassisHandles: Set<number>;
   private spawn: { x: number; y: number; z: number };
   private spawnYaw = 0;
@@ -168,6 +177,7 @@ export class Game {
     this.arrow = new TargetArrow(this.scene);
     this.arrow.setMode('none');
     this.column = new LightColumn(this.scene);
+    this.sightColumn = new LightColumn(this.scene, 0xffd84a, 4.5, 55);
 
     this.applyGarage();
     if (!testTrack) this.buildDistrict(this.career.district);
@@ -237,7 +247,7 @@ export class Game {
     this.keepBodies.clear();
     this.world.bodies.forEach((b) => this.keepBodies.add(b.handle));
 
-    const city = (this.city = new City(this.world, this.scene, d));
+    const city = (this.city = new City(this.world, this.scene, d, (x) => this.career.unlocked(x)));
     const spots = {
       pigeons: city.parkSpots,
       construction: [...city.constructionSpots, ...city.decor.scaffoldSpots],
@@ -249,6 +259,8 @@ export class Game {
       onBoard: (r) => this.onBoard(r),
       onDeliver: (dl, at) => this.onDeliver(dl, at),
       onRushLate: (r) => this.onRushLate(r),
+      onSight: (r) => this.onSight(r),
+      onWake: (r) => this.onWake(r),
     });
     this.passengers.moneyFactor = d.moneyFactor;
     this.passengers.reset(this.taxi.position);
@@ -261,6 +273,79 @@ export class Game {
     this.stunts.onStunt = (e) => this.onStunt(e);
     (this.scene.fog as THREE.Fog).color.setHex(d.fog);
     document.documentElement.style.setProperty('--sky-bottom', '#' + d.fog.toString(16).padStart(6, '0'));
+  }
+
+  /** Tunnel gates at the city edge: drive in to carry on in the next district. */
+  private checkPortals() {
+    const c = this.city;
+    if (!c) return;
+    const tp = this.taxi.position;
+    const v = this.taxi.velocity;
+    for (const g of c.portals) {
+      const dx = tp.x - g.pos.x;
+      const dz = tp.z - g.pos.z;
+      const depth = -(dx * g.out.x + dz * g.out.z); // metres inside the wall
+      const lateral = Math.abs(dx * g.out.z - dz * g.out.x);
+      if (lateral > cityConfig.roadWidth / 2 + 1 || depth > 16) continue;
+      if (!g.open) {
+        if (performance.now() - this.lockedToast > 6000) {
+          this.lockedToast = performance.now();
+          const d = districtById(g.to);
+          this.hud.toast(`${d.name}: ${t('lockedStars').replace('{n}', String(d.unlockStars))}`, 'bad', 2);
+        }
+        continue;
+      }
+      if (depth < 9 && v.x * g.out.x + v.z * g.out.z > 1) {
+        this.driveThrough(g.to);
+        return;
+      }
+    }
+  }
+
+  /**
+   * Seamless district change during a round: a short title card while the next district
+   * loads, then the taxi rolls out of its tunnel gate with the same speed, passenger,
+   * time, money and combo (M5 acceptance: "lädt nach, ohne die Fahrt zu unterbrechen").
+   */
+  private driveThrough(id: DistrictId) {
+    const from = this.career.district.id;
+    const to = districtById(id);
+    if (!this.career.setDistrict(id)) return;
+    this.state = 'transit';
+    const speed = clamp(this.taxi.forwardSpeed, 8, 22);
+    const ride = this.passengers?.ride ?? null;
+    this.touch.setEnabled(false);
+    this.hud.show(false);
+    this.screens.showTravel(to);
+    this.sfx.timeBonus();
+    setTimeout(() => {
+      this.teardownDistrict();
+      this.buildDistrict(to);
+      this.applyQuality();
+      const entry = this.city!.portals.find((p) => p.to === from)!;
+      const o = entry.out;
+      const yaw = Math.atan2(o.x, o.z); // facing into the city (−out)
+      const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+      const pos = entry.pos.clone().addScaledVector(o, -16).addScaledVector(right, cityConfig.roadWidth / 4);
+      this.taxi.reset({ x: pos.x, y: this.spawn.y, z: pos.z }, yaw);
+      this.taxi.body.setLinvel({ x: -o.x * speed, y: 0, z: -o.z * speed }, true);
+      this.cam.snap();
+      this.passengers!.reset(this.taxi.position);
+      if (ride) {
+        this.passengers!.adoptRide(ride, this.taxi.position);
+        this.column.show(ride.dest.pos);
+        this.sightColumn.show(ride.sight && !ride.sightSeen ? ride.sight.pos : null);
+        this.hud.showCard(ride.look, ride.wish, ride.dest.address);
+      } else {
+        this.column.show(null);
+        this.sightColumn.show(null);
+      }
+      this.screens.hide();
+      this.hud.show(true);
+      this.touch.setEnabled(true);
+      this.state = 'playing';
+      this.hud.toast(to.name, 'good', 1.6);
+    }, 350);
   }
 
   /** Removes the loaded district from scene and physics world (the taxi and effects stay). */
@@ -309,16 +394,31 @@ export class Game {
     }, 60);
   }
 
-  /** Garage upgrades and paint → car values and body colour. */
+  /** Garage vehicle, upgrades and paint → car values, body and colour. */
   private applyGarage() {
     const c = this.career;
+    const model = c.car;
+    Object.assign(vehicleConfig, BASE_CAR, model.handling);
     const e = c.level('engine');
     const g = c.level('tires');
-    vehicleConfig.maxSpeed = BASE_CAR.maxSpeed * (1 + careerConfig.engineSpeedPerLevel * e);
-    vehicleConfig.launchAccel = BASE_CAR.launchAccel * (1 + careerConfig.engineAccelPerLevel * e);
-    vehicleConfig.frontGrip = BASE_CAR.frontGrip * (1 + careerConfig.tiresGripPerLevel * g);
-    vehicleConfig.rearGrip = BASE_CAR.rearGrip * (1 + careerConfig.tiresGripPerLevel * g);
-    this.taxi.mesh.paint.color.setHex(c.paint.color);
+    vehicleConfig.maxSpeed *= 1 + careerConfig.engineSpeedPerLevel * e;
+    vehicleConfig.launchAccel *= 1 + careerConfig.engineAccelPerLevel * e;
+    vehicleConfig.frontGrip *= 1 + careerConfig.tiresGripPerLevel * g;
+    vehicleConfig.rearGrip *= 1 + careerConfig.tiresGripPerLevel * g;
+    audioConfig.engineCylinderFires = model.engineFires;
+    cameraConfig.distance = BASE_CAM.distance * model.camScale;
+    cameraConfig.height = BASE_CAM.height * model.camScale;
+    cameraConfig.roofHeight = model.id === 'london' ? 1.15 : model.id === 'vespa' ? 0.7 : BASE_CAM.roofHeight;
+    if (this.taxi.model !== model) {
+      this.coreObjs?.delete(this.taxi.mesh.root);
+      this.taxi.setModel(model);
+      this.coreObjs?.add(this.taxi.mesh.root);
+      this.damage.bind(this.taxi.mesh, model.bodyHalf);
+      this.chassisHandles = new Set(this.taxi.colliders.map((col) => col.handle));
+      this.keepBodies.add(this.taxi.body.handle);
+    }
+    this.taxi.applyMassProperties();
+    this.taxi.mesh.paint.color.setHex(c.paint.id === 'classic' ? model.color : c.paint.color);
   }
 
   start() {
@@ -346,6 +446,7 @@ export class Game {
     this.touch.setEnabled(false);
     this.arrow.setMode('none');
     this.column.show(null);
+    this.sightColumn.show(null);
     this.resetTaxi();
     this.passengers?.reset(this.taxi.position);
     this.screens.show('start');
@@ -359,7 +460,7 @@ export class Game {
     this.time = (settings.roundMinutes === 1 ? rules.startTime : settings.roundMinutes * 60) + this.career.level('meter') * careerConfig.meterSecondsPerLevel;
     this.money = 0;
     this.banked = 0;
-    this.roundStats = { jump: 0, drift: 0, nearMiss: 0 };
+    this.roundStats = { jump: 0, drift: 0, nearMiss: 0, cakes: 0, sights: 0, naps: 0 };
     this.deliveries = 0;
     this.bestTip = 0;
     this.continued = false;
@@ -369,6 +470,7 @@ export class Game {
     this.combo = 0;
     this.comboTimer = 0;
     this.column.show(null);
+    this.sightColumn.show(null);
     this.hud.reset(0, this.time);
     this.hud.show(true);
     this.touch.setEnabled(true);
@@ -451,6 +553,9 @@ export class Game {
       jump: this.roundStats.jump,
       drift: this.roundStats.drift,
       nearMiss: this.roundStats.nearMiss,
+      cakes: this.roundStats.cakes,
+      sights: this.roundStats.sights,
+      naps: this.roundStats.naps,
       districtMoney: c.district === this.career.district.id ? this.money : 0,
     };
     if ((v[c.kind] ?? 0) >= c.target && this.career.completeChallenge()) {
@@ -552,10 +657,16 @@ export class Game {
       if (this.peds && this.traffic) this.peds.update(frameDt, this.taxi.renderPos, this.taxi.velocity, this.traffic.cars, this.cam.camera.position);
     }
 
-    if (this.state === 'menu') this.updateMenuCamera(frameDt);
-    else this.cam.update(frameDt, this.taxi);
+    const garage = this.screens.screen === 'garage' && this.state !== 'playing';
+    if (garage) this.updateGarageCamera(frameDt);
+    else {
+      if (this.cam.camera.view?.enabled) this.cam.camera.clearViewOffset();
+      if (this.state === 'menu') this.updateMenuCamera(frameDt);
+      else this.cam.update(frameDt, this.taxi);
+    }
 
     if (this.state === 'playing') this.updateRound(frameDt);
+    if (this.state === 'playing') this.checkPortals();
     this.passengers?.update(frameDt, this.taxi, this.cam.camera.position, this.state === 'playing');
     this.updateTargets(frameDt);
 
@@ -563,6 +674,7 @@ export class Game {
     this.confetti.update(frameDt);
     this.damage.update(frameDt, this.taxi.velocity);
     this.column.update(frameDt);
+    this.sightColumn.update(frameDt);
     this.hud.update(frameDt, this.cam.camera);
     this.updateAudio();
     this.updateMusic();
@@ -583,6 +695,24 @@ export class Game {
   }
 
   /** Slow camera sway down the avenue behind the start screen, taxi in the right third. */
+  /** Garage: the car turns slowly on the free side of the screen (panel on the right / bottom). */
+  private updateGarageCamera(dt: number) {
+    this.garageAngle += dt * 0.45;
+    const c = this.cam.camera;
+    const p = this.taxi.renderPos;
+    const m = this.taxi.model;
+    const r = m.id === 'vespa' ? 4.2 : 7.2;
+    const a = this.garageAngle;
+    c.position.set(p.x + Math.sin(a) * r, p.y + (m.id === 'vespa' ? 1.3 : 2.0), p.z + Math.cos(a) * r);
+    c.lookAt(p.x, p.y + 0.2, p.z);
+    // shift the picture so the car sits in the middle of the free area
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    if (w > h) c.setViewOffset(w, h, w * 0.24, 0, w, h);
+    else c.setViewOffset(w, h, 0, h * 0.26, w, h);
+    this.cam.snap();
+  }
+
   private updateMenuCamera(dt: number) {
     this.menuAngle += dt * 0.25;
     const c = this.cam.camera;
@@ -638,6 +768,17 @@ export class Game {
       case 'party':
         this.hud.updateCard(Math.min(1, r.stuntTips / 30), 'happy', `${t('party')} · +${money(r.stuntTips)}`);
         break;
+      case 'tourist':
+        this.hud.updateCard(r.sightSeen ? 1 : 0.5, 'happy', r.sightSeen ? t('sightSeen') : t('sightseeing'));
+        break;
+      case 'grandpa':
+        this.hud.updateCard(r.sleep, r.awake ? 'angry' : r.sleep < 0.5 ? 'worried' : 'happy', r.awake ? t('awake') : t('asleep'));
+        this.snoreTimer -= dt;
+        if (!r.awake && this.snoreTimer <= 0) {
+          this.snoreTimer = 2.6 + Math.random();
+          this.say('snore', r);
+        }
+        break;
       default:
         this.hud.updateCard(1, 'happy');
     }
@@ -662,6 +803,11 @@ export class Game {
   private physicsStep(dt: number) {
     const input = this.state === 'playing' ? this.input.state : this.state === 'ended' ? BRAKE_INPUT : NO_INPUT;
     this.taxi.step(dt, input);
+    if (this.state === 'playing' && this.passengers?.ride?.wish === 'grandpa') {
+      if (input.horn && !this.hornWas) this.passengers.disturb(rules.grandpaHorn);
+      if (this.taxi.brake > 0.9 && this.taxi.forwardSpeed > rules.grandpaBrakeSpeed && !this.taxi.drifting) this.passengers.disturb(rules.grandpaBrakeDrain * dt);
+    }
+    this.hornWas = input.horn;
     if (this.traffic && this.city) this.traffic.step(dt, this.taxi.position, this.taxi.forward, this.city.cars.cars, this.peds?.onRoad);
     this.world.step(this.events);
     this.simTime += dt;
@@ -767,6 +913,7 @@ export class Game {
     this.comboTimer = 0;
     const r = this.passengers?.ride;
     if (!r) return;
+    this.passengers!.disturb(dv * rules.grandpaCrash);
     const lost = this.passengers!.damageCake(dv * rules.cakeDamagePerDeltaV);
     if (lost > 0) {
       this.sfx.cakeSplat();
@@ -783,6 +930,7 @@ export class Game {
     this.taxi.landingKick(verticalSpeed);
     const r = this.passengers?.ride;
     if (r && this.state === 'playing' && verticalSpeed > 4) {
+      if (verticalSpeed > 5) this.passengers!.disturb((verticalSpeed - 5) * rules.grandpaLanding);
       const lost = this.passengers!.damageCake((verticalSpeed - 4) * rules.cakeLandingDamage * 10);
       if (lost > 0.01) this.sfx.cakeSplat();
     }
@@ -821,8 +969,24 @@ export class Game {
     this.hud.popup(r.dest.address, this.taxi.renderPos, 'speech');
     this.hud.toast(t(r.wish), 'wish-' + r.wish, 1.4);
     this.column.show(r.dest.pos);
+    this.sightColumn.show(r.sight?.pos ?? null);
+    this.snoreTimer = 2.2;
     this.hurryTimer = 3;
     vibrate(25);
+  }
+
+  private onSight(r: Ride) {
+    this.sightColumn.show(null);
+    this.sfx.tip();
+    this.say('whee', r);
+    this.hud.toast(t('sightSeen'), 'good', 1.6);
+    vibrate(20);
+  }
+
+  private onWake(r: Ride) {
+    this.sfx.late();
+    this.say('scold', r);
+    this.hud.toast(t('wokeUp'), 'bad');
   }
 
   private onRushLate(r: Ride) {
@@ -843,6 +1007,7 @@ export class Game {
     this.checkChallenge();
     this.hud.hideCard();
     this.column.show(null);
+    this.sightColumn.show(null);
     this.confetti.burst(d.ride.dest.pos);
     this.sfx.cash();
     setTimeout(() => this.sfx.timeBonus(), 350);
@@ -864,6 +1029,20 @@ export class Game {
         msg = t('partyTime');
         good = d.stuntTips > 0;
         break;
+      case 'tourist':
+        msg = r.sightSeen ? t('sightSeen') : t('sightMissed');
+        good = r.sightSeen;
+        break;
+      case 'grandpa':
+        msg = r.awake ? t('wokeUp') : t('slept');
+        good = !r.awake;
+        break;
+    }
+    if (d.wishMet) {
+      if (r.wish === 'cake') this.roundStats.cakes++;
+      if (r.wish === 'tourist') this.roundStats.sights++;
+      if (r.wish === 'grandpa') this.roundStats.naps++;
+      this.checkChallenge();
     }
     if (msg) this.hud.toast(`${msg}${d.wishTip > 0 ? ' +' + money(d.wishTip) : ''}`, good ? 'good' : 'bad');
     this.say(good ? (Math.random() < 0.5 ? 'cheer' : 'thanks') : 'scold', r);

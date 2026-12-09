@@ -1,3 +1,4 @@
+import { rules } from './config/rules';
 import type {} from '@playgama/bridge/global';
 import { BridgePlatform } from './platform/Platform';
 import { Save } from './game/Save';
@@ -41,7 +42,7 @@ async function boot() {
   platform.loadingProgress(100);
   loading.remove();
   game.start();
-  if (debugEnabled) (window as unknown as { __game: typeof game }).__game = game;
+  if (debugEnabled) Object.assign(window, { __game: game, __rules: rules });
 }
 
 boot().catch((err) => {
