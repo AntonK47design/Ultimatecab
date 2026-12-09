@@ -30,6 +30,11 @@ export class Scores {
     return this.top(minutes, district)[0]?.money ?? 0;
   }
 
+  /** Best single round over every length and district (the one score sent to YouTube). */
+  get overallBest() {
+    return this.list.reduce((m, e) => Math.max(m, e.money), 0);
+  }
+
   /** Adds a result and returns it (so it can be updated after "double money"). */
   add(money: number, deliveries: number, minutes: number, district: string): ScoreEntry {
     const e = { money, deliveries, date: Date.now(), minutes, district };

@@ -1,3 +1,4 @@
+import { usesPageVisibility } from '../platform/device';
 import { device } from '../platform/device';
 
 /**
@@ -34,7 +35,7 @@ export class Input {
     window.addEventListener('keydown', (e) => this.onKey(e, true));
     window.addEventListener('keyup', (e) => this.onKey(e, false));
     window.addEventListener('blur', () => this.reset());
-    document.addEventListener('visibilitychange', () => this.reset());
+    if (usesPageVisibility()) document.addEventListener('visibilitychange', () => this.reset());
   }
 
   /** Forget everything held down (after pause, ads, tab switch): the taxi must not drive on by itself. */

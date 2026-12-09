@@ -1,4 +1,5 @@
 import type {} from '@playgama/bridge/global';
+import { setAnalyticsSender } from './analytics';
 
 /**
  * Common platform interface. The game talks only to this; `BridgePlatform` maps it to the
@@ -23,7 +24,9 @@ export interface Platform {
   /** Called by the platform when the game must pause (ads, tab switch, overlays). */
   onPauseChange(cb: (paused: boolean) => void): void;
   /** Lifecycle messages for platform analytics. */
-  message(m: 'level_started' | 'level_completed' | 'level_paused' | 'level_resumed'): void;
+  message(m: 'level_started' | 'level_completed' | 'level_paused' | 'level_resumed' | 'in_game_loading_started' | 'in_game_loading_stopped'): void;
+  /** Banner on idle screens (menus, results) where the platform has banners; hidden while driving. */
+  setBanner(visible: boolean): void;
 
   // --- save data (the only persistence the game uses)
   load(keys: string[]): Promise<Record<string, unknown>>;
@@ -42,6 +45,25 @@ export interface Platform {
   readonly leaderboardType: string;
   submitScore(leaderboard: string, score: number): void;
   showLeaderboardPopup(leaderboard: string): void;
+  /** Global entries (only when leaderboardType is 'in_game'); null when unavailable. */
+  leaderboardEntries(leaderboard: string): Promise<BoardEntry[] | null>;
+
+  // --- payments
+  readonly paymentsSupported: boolean;
+  paymentsCatalog(): Promise<{ id: string; price: string }[]>;
+  /** ids of active purchases (permanent ones, and consumables not consumed yet) */
+  paymentsPurchases(): Promise<string[]>;
+  /** true when the purchase went through */
+  paymentsPurchase(id: string): Promise<boolean>;
+  paymentsConsume(id: string): Promise<void>;
+  /** "Remove ads" bought: no interstitials and no banners (rewarded videos stay, they are the player's choice). */
+  setNoAds(on: boolean): void;
+}
+
+export interface BoardEntry {
+  name: string;
+  score: number;
+  rank: number;
 }
 
 type Bridge = typeof globalThis.bridge;
@@ -62,6 +84,7 @@ export class BridgePlatform implements Platform {
     await b.initialize();
     // on our own website (no portal) the SDK's mock platform has no ads: keep a fake break for testing the flow
     this.fakeAds = b.platform.id === 'mock';
+    if (b.analytics) setAnalyticsSender((e, d) => b.analytics.send(e, d));
   }
 
   loadingProgress(percent: number) {
@@ -92,8 +115,51 @@ export class BridgePlatform implements Platform {
     this.b.platform.on(this.b.EVENT_NAME.PAUSE_STATE_CHANGED, (p: boolean) => cb(p));
   }
 
-  message(m: 'level_started' | 'level_completed' | 'level_paused' | 'level_resumed') {
+  message(m: 'level_started' | 'level_completed' | 'level_paused' | 'level_resumed' | 'in_game_loading_started' | 'in_game_loading_stopped') {
     this.b.platform.sendMessage(m);
+  }
+
+  private noAds = false;
+  setNoAds(on: boolean) {
+    this.noAds = on;
+    if (on) this.setBanner(false);
+  }
+
+  get paymentsSupported() {
+    return !!this.b.payments?.isSupported;
+  }
+
+  async paymentsCatalog() {
+    const list = await this.b.payments.getCatalog();
+    return (list ?? []).map((c) => ({ id: String(c.id), price: String(c.price ?? (c.priceValue !== undefined ? `${c.priceValue} ${c.priceCurrencyCode ?? ''}` : '')).trim() }));
+  }
+
+  async paymentsPurchases() {
+    const list = await this.b.payments.getPurchases();
+    return (list ?? []).map((p) => String(p.id));
+  }
+
+  async paymentsPurchase(id: string) {
+    const p = await this.b.payments.purchase(id);
+    return !!p;
+  }
+
+  async paymentsConsume(id: string) {
+    await this.b.payments.consumePurchase(id);
+  }
+
+  private bannerOn = false;
+  setBanner(visible: boolean) {
+    const ad = this.b.advertisement;
+    if (this.noAds) visible = false;
+    if (!ad.isBannerSupported || visible === this.bannerOn) return;
+    this.bannerOn = visible;
+    try {
+      if (visible) ad.showBanner('bottom', 'menu');
+      else ad.hideBanner();
+    } catch (e) {
+      console.warn('banner failed', e);
+    }
   }
 
   async load(keys: string[]) {
@@ -149,7 +215,7 @@ export class BridgePlatform implements Platform {
   }
 
   showInterstitial(placement: string) {
-    if (this.fakeAds) return;
+    if (this.fakeAds || this.noAds) return;
     this.b.advertisement.showInterstitial(placement);
   }
 
@@ -160,6 +226,17 @@ export class BridgePlatform implements Platform {
   submitScore(leaderboard: string, score: number) {
     if (this.leaderboardType === 'not_available') return;
     this.b.leaderboards.setScore(leaderboard, Math.round(score)).catch((e: unknown) => console.warn('setScore failed', e));
+  }
+
+  async leaderboardEntries(leaderboard: string): Promise<BoardEntry[] | null> {
+    if (this.leaderboardType !== 'in_game') return null;
+    try {
+      const list = (await this.b.leaderboards.getEntries(leaderboard)) as unknown as { name?: string; score?: number; rank?: number }[];
+      return (list ?? []).map((e, i) => ({ name: String(e.name || 'Driver'), score: Number(e.score) || 0, rank: Number(e.rank) || i + 1 }));
+    } catch (e) {
+      console.warn('getEntries failed', e);
+      return null;
+    }
   }
 
   showLeaderboardPopup(leaderboard: string) {

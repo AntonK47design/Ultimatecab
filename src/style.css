@@ -472,3 +472,12 @@ body:not(.playing) .speedo { display: none; }
   .garage .paint:not(.car) .pname { display: none; }
   .garage > .btn { padding-top: calc(var(--u) * 0.06); padding-bottom: calc(var(--u) * 0.06); }
 }
+
+/* garage: rewarded videos and in-app shop */
+.garage-ads,
+.shop { display: flex; flex-wrap: wrap; gap: calc(var(--u) * 0.08); justify-content: center; width: 100%; }
+.garage .garage-ads .btn.small,
+.garage .shop .btn.small { min-height: 48px; font-size: calc(var(--u) * 0.14); padding-top: 0; padding-bottom: 0; }
+.shop .btn svg { width: 1em; height: 1em; vertical-align: -0.12em; margin-right: 0.2em; }
+.board-tabs { margin-bottom: calc(var(--u) * 0.06); }
+.board .scores td[colspan] { text-align: left; padding-left: 0.8em; }

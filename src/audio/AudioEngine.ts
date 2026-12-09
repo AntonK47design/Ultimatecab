@@ -1,3 +1,4 @@
+import { usesPageVisibility } from '../platform/device';
 import * as THREE from 'three';
 import { audioConfig as cfg } from '../config/audio';
 import { Save } from '../game/Save';
@@ -38,9 +39,10 @@ export class AudioEngine {
     window.addEventListener('pointerdown', unlock, { capture: true });
     window.addEventListener('keydown', unlock, { capture: true });
     window.addEventListener('touchend', unlock, { capture: true });
-    document.addEventListener('visibilitychange', () => {
-      this.setPaused('hidden', document.hidden);
-    });
+    if (usesPageVisibility())
+      document.addEventListener('visibilitychange', () => {
+        this.setPaused('hidden', document.hidden);
+      });
   }
 
   get ready() {

@@ -3,23 +3,79 @@
         "interstitial": {
             "placementFallback": "round_end",
             "placements": [
-                { "id": "round_end" }
+                {
+                    "id": "round_end"
+                }
             ]
         },
         "rewarded": {
             "placementFallback": "continue",
             "placements": [
-                { "id": "continue" },
-                { "id": "double" },
-                { "id": "daily" }
+                {
+                    "id": "continue"
+                },
+                {
+                    "id": "double"
+                },
+                {
+                    "id": "daily"
+                },
+                {
+                    "id": "garage_cash"
+                },
+                {
+                    "id": "test_drive"
+                }
+            ]
+        },
+        "banner": {
+            "placementFallback": "menu",
+            "placements": [
+                {
+                    "id": "menu"
+                }
             ]
         }
     },
     "leaderboards": [
-        { "id": "money_1min", "isMain": true },
-        { "id": "money_2min" },
-        { "id": "money_3min" },
-        { "id": "money_5min" },
-        { "id": "money_10min" }
+        {
+            "id": "best_round",
+            "isMain": true
+        },
+        {
+            "id": "money_1min"
+        },
+        {
+            "id": "money_2min"
+        },
+        {
+            "id": "money_3min"
+        },
+        {
+            "id": "money_5min"
+        },
+        {
+            "id": "money_10min"
+        }
+    ],
+    "saas": {
+        "publicToken": "cmxfxatbt0zp9l90h0eb60ot0",
+        "leaderboards": {
+            "platforms": [
+                "playgama",
+                "qa_tool"
+            ]
+        }
+    },
+    "payments": [
+        {
+            "id": "remove_ads"
+        },
+        {
+            "id": "coins_small"
+        },
+        {
+            "id": "coins_large"
+        }
     ]
 }

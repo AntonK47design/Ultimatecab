@@ -1,3 +1,4 @@
+import { track } from '../platform/analytics';
 import { AudioEngine } from '../audio/AudioEngine';
 import { GameSfx } from '../audio/GameSfx';
 import type { ScoreEntry, Scores } from '../game/Scores';
@@ -10,6 +11,9 @@ import { saveSettings, settings, type Quality } from '../game/Settings';
 import { lang, money, t, type StringKey } from './i18n';
 import { el } from './Overlay';
 import { device } from '../platform/device';
+import type { BoardEntry } from '../platform/Platform';
+import type { ShopItem } from '../game/Shop';
+import type { ProductId } from '../config/shop';
 
 export interface ScreenHooks {
   play(): void;
@@ -24,6 +28,17 @@ export interface ScreenHooks {
   garageChanged(): void;
   moneySfx(): void;
   hasAds(): boolean;
+  /** rewarded video in the garage: money */
+  garageCashAd(): Promise<boolean>;
+  /** rewarded video in the garage: one round with a locked vehicle */
+  testDriveAd(id: CarId): Promise<boolean>;
+  /** in-app products the platform offers (empty: no shop) */
+  shopItems(): ShopItem[];
+  buy(id: ProductId): Promise<boolean>;
+  /** Global board for a round length; null when the platform has none to read. */
+  worldBoard(minutes: number): Promise<BoardEntry[] | null>;
+  /** Platform's own leaderboard overlay, where it has one. */
+  worldPopup: ((minutes: number) => void) | null;
 }
 
 /** Career side of a finished round. */
@@ -33,6 +48,8 @@ export interface RoundProgress {
   stars: number;
   starsBefore: number;
   unlocked: District[];
+  /** this round earned the last star of the game */
+  allStars?: boolean;
   nextGoal: number | null;
 }
 
@@ -44,6 +61,12 @@ export interface RoundResult extends RoundProgress {
   canContinue: boolean;
   canDouble: boolean;
   entry: ScoreEntry;
+}
+
+/** Our own website / local dev (not a portal): shows the test-only unlock button. The same build goes to the portals, so this is decided at runtime. */
+function isTestBuild() {
+  const h = location.hostname;
+  return h.endsWith('github.io') || h === 'localhost' || h === '127.0.0.1';
 }
 
 type ScreenName = 'start' | 'pause' | 'results' | 'settings' | 'leaderboard' | 'garage' | 'districts' | 'daily' | 'travel' | 'none';
@@ -82,12 +105,19 @@ export class Screens {
   private result: RoundResult | null = null;
   private busy = false;
   private dailyShown = false;
+  /** had finished rounds before this session */
+  private returning: boolean;
+  private boardTab: 'local' | 'world' = 'local';
+  private garageAdsLeft = careerConfig.garageAdsPerSession;
+  /** whether the platform has a readable global board (unknown until first asked) */
+  private hasWorld: boolean | null = null;
 
   constructor(
     private hooks: ScreenHooks,
     private scores: Scores,
     private career: Career,
   ) {
+    this.returning = scores.list.length > 0;
     this.root = el('div', 'screens hidden', '');
     this.root.addEventListener('click', (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-act]');
@@ -155,13 +185,38 @@ export class Screens {
         break;
       case 'upgrade':
         if (this.career.buyUpgrade(btn.dataset.u as UpgradeId)) {
+          track('upgrade_purchased', { upgrade_id: btn.dataset.u!, level: this.career.level(btn.dataset.u as UpgradeId) });
           this.hooks.moneySfx();
           this.hooks.garageChanged();
         }
         this.show('garage');
         break;
+      case 'garageCash':
+        await this.withBusy(async () => {
+          if (this.garageAdsLeft > 0 && (await this.hooks.garageCashAd())) {
+            this.garageAdsLeft--;
+            this.career.addBonus(careerConfig.garageAdCash);
+            this.hooks.moneySfx();
+            track('rewarded_garage_cash', { amount: careerConfig.garageAdCash });
+          }
+        });
+        this.show('garage');
+        break;
+      case 'buy':
+        await this.withBusy(async () => {
+          if (await this.hooks.buy(btn.dataset.p as ProductId)) this.hooks.moneySfx();
+        });
+        this.show('garage');
+        break;
+      case 'testDrive':
+        await this.withBusy(async () => {
+          const id = btn.dataset.c as CarId;
+          if (await this.hooks.testDriveAd(id)) track('rewarded_test_drive', { item_id: id });
+        });
+        break;
       case 'car':
         if (this.career.chooseCar(btn.dataset.c as CarId)) {
+          if (btn.dataset.buy) track('car_bought', { item_id: btn.dataset.c! });
           this.hooks.garageChanged();
           if (btn.dataset.buy) this.hooks.moneySfx();
         }
@@ -188,10 +243,23 @@ export class Screens {
           }
         });
         break;
+      case 'unlockAll':
+        this.career.unlockAll();
+        this.hooks.garageChanged();
+        this.hooks.moneySfx();
+        this.show('settings');
+        break;
       case 'vibration':
         settings.vibration = !settings.vibration;
         saveSettings();
         this.show('settings');
+        break;
+      case 'boardTab':
+        this.boardTab = btn.dataset.tab === 'world' ? 'world' : 'local';
+        this.show('leaderboard');
+        break;
+      case 'worldPopup':
+        this.hooks.worldPopup?.(settings.roundMinutes);
         break;
       case 'minutes':
         settings.roundMinutes = Number(btn.dataset.m);
@@ -234,7 +302,7 @@ export class Screens {
 
   /** New career numbers after "double money" (shown with the next render). */
   updateProgress(p: RoundProgress) {
-    if (this.result) Object.assign(this.result, p, { unlocked: [...this.result.unlocked, ...p.unlocked] });
+    if (this.result) Object.assign(this.result, p, { unlocked: [...this.result.unlocked, ...p.unlocked], allStars: this.result.allStars || p.allStars });
   }
 
   /** Title card while a district is being built. */
@@ -297,7 +365,8 @@ export class Screens {
   // ------------------------------------------------------------ screens
   show(name: ScreenName) {
     // the daily bonus greets the player once per session on the start screen
-    if (name === 'start' && !this.dailyShown && this.career.dailyAvailable()) {
+    // not in a player's very first session: they should drive before any popup
+    if (name === 'start' && !this.dailyShown && this.returning && this.career.dailyAvailable()) {
       this.dailyShown = true;
       name = 'daily';
     }
@@ -404,13 +473,34 @@ export class Screens {
               </button>`;
           })
           .join('');
+        const items = this.hooks.shopItems();
+        const shop = items.length
+          ? `<h2>${t('shop')}</h2><div class="shop">${items
+              .map((i) =>
+                i.coins
+                  ? `<button class="btn small buy" data-act="buy" data-p="${i.id}">${ICON_COIN}${money(i.coins)} · ${i.price}</button>`
+                  : `<button class="btn small buy" data-act="buy" data-p="${i.id}" ${i.owned ? 'disabled' : ''}>${t('removeAds')} · ${i.owned ? t('owned') : i.price}</button>`,
+              )
+              .join('')}</div>`
+          : '';
+        const ads = this.hooks.hasAds();
+        const trials = ads ? cars.filter((m) => !c.ownsCar(m.id) && c.bank < m.price) : [];
+        const adRow =
+          ads && (this.garageAdsLeft > 0 || trials.length)
+            ? `<div class="garage-ads">
+                ${this.garageAdsLeft > 0 ? `<button class="btn small ad" data-act="garageCash">▶ +${money(careerConfig.garageAdCash)}</button>` : ''}
+                ${trials.map((m) => `<button class="btn small ad" data-act="testDrive" data-c="${m.id}">▶ ${t('testDrive')}: ${t(`car_${m.id}` as StringKey)}</button>`).join('')}
+              </div>`
+            : '';
         this.root.innerHTML = `
           <div class="panel garage">
             <h1>${t('garage')} <span class="bank-inline">${ICON_COIN}${money(c.bank)}</span></h1>
             <div class="cars">${carCards}</div>
+            ${adRow}
             <div class="upgs">${ups}</div>
             <h2>${t('paintJobs')}</h2>
             <div class="paints">${paints}</div>
+            ${shop}
             <button class="btn" data-act="back">${t('back')}</button>
           </div>`;
         break;
@@ -443,6 +533,7 @@ export class Screens {
             </div>
             <div class="bank-line">${ICON_COIN} +${money(r.banked)} ${t('banked')} · ${t('bank')}: <b>${money(r.bank)}</b></div>
             ${r.unlocked.map((d) => `<div class="unlock">${t('unlockedNew')} <b>${d.name}</b></div>`).join('')}
+            ${r.allStars ? `<div class="unlock">${t('cityComplete')}</div>` : ''}
             <button class="btn big" data-act="restart">${t('again')}</button>
             <div class="row">
               ${r.canContinue ? `<button class="btn ad" data-act="continue">▶ ${t('continueAd')}</button>` : ''}
@@ -465,29 +556,60 @@ export class Screens {
             <label class="set"><span>${t('effects')}</span><input type="range" name="sfx" min="0" max="100" value="${Math.round(a.sfx * 100)}"></label>
             <div class="set"><span>${t('vibration')}</span><button class="seg on-off ${settings.vibration ? 'on' : ''}" data-act="vibration">${t(settings.vibration ? 'on' : 'off')}</button></div>
             <div class="set"><span>${t('quality')}</span><div class="segs">${q('low')}${q('medium')}${q('high')}</div></div>
+            ${isTestBuild() ? `<button class="btn small" data-act="unlockAll">TEST: unlock everything</button>` : ''}
             <button class="btn" data-act="back">${t('back')}</button>
           </div>`;
         break;
       }
       case 'leaderboard': {
         const fmt = new Intl.DateTimeFormat(lang, { day: '2-digit', month: '2-digit' });
+        const world = this.boardTab === 'world' && this.hasWorld !== false;
         const rows = this.scores
           .top(settings.roundMinutes, district.id)
           .map((e, i) => `<tr${e === this.result?.entry ? ' class="mine"' : ''}><td>${i + 1}.</td><td>${money(e.money)}</td><td>${e.deliveries} ${ICON_CAB}</td><td>${fmt.format(e.date)}</td></tr>`)
           .join('');
+        const tab = (k: 'local' | 'world', label: string) => `<button class="seg ${(world ? 'world' : 'local') === k ? 'on' : ''}" data-act="boardTab" data-tab="${k}">${label}</button>`;
+        const tabs = this.hasWorld ? `<div class="segs board-tabs">${tab('local', district.name)}${tab('world', t('world'))}</div>` : '';
+        const popup = this.hooks.worldPopup ? `<button class="btn small" data-act="worldPopup">${t('worldRanking')}</button>` : '';
         this.root.innerHTML = `
           <div class="panel">
             <h1>${t('leaderboard')}</h1>
-            <div class="sub">${district.name}</div>
+            ${tabs || `<div class="sub">${district.name}</div>`}
             ${minutes}
-            ${rows ? `<table class="scores">${rows}</table>` : `<p>${t('noScores')}</p>`}
+            <div class="board">${world ? `<p>${t('loading')}</p>` : rows ? `<table class="scores">${rows}</table>` : `<p>${t('noScores')}</p>`}</div>
+            ${popup}
             <button class="btn" data-act="back">${t('back')}</button>
           </div>`;
+        void this.fillWorld(world);
         break;
       }
       case 'travel':
       case 'none':
         break;
     }
+  }
+
+  /** Asks the platform for the global board: shows the tab once one exists, fills it when it is open. */
+  private async fillWorld(open: boolean) {
+    const m = settings.roundMinutes;
+    const list = await this.hooks.worldBoard(m);
+    if (this.current !== 'leaderboard' || settings.roundMinutes !== m) return;
+    const had = this.hasWorld;
+    this.hasWorld = list !== null;
+    if (had !== this.hasWorld) {
+      if (!this.hasWorld) this.boardTab = 'local';
+      this.show('leaderboard');
+      return;
+    }
+    if (!open || !list) return;
+    const box = this.root.querySelector('.board');
+    if (!box) return;
+    const esc = (x: string) => x.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+    box.innerHTML = list.length
+      ? `<table class="scores">${list
+          .slice(0, 10)
+          .map((e) => `<tr><td>${e.rank}.</td><td>${money(e.score)}</td><td colspan="2">${esc(e.name.slice(0, 18))}</td></tr>`)
+          .join('')}</table>`
+      : `<p>${t('noScores')}</p>`;
   }
 }

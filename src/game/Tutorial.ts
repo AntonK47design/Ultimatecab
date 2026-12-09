@@ -1,3 +1,4 @@
+import { track } from '../platform/analytics';
 import * as THREE from 'three';
 import { t } from '../ui/i18n';
 import type { Hud } from '../ui/Hud';
@@ -42,5 +43,6 @@ export class Tutorial {
     this.step = 'done';
     setTimeout(() => this.hud?.toast(t('tut_tips'), 'tutorial', 4), 1800);
     Save.write({ progress: { ...(Save.get<object>('progress') ?? {}), tutorialDone: true } });
+    track('tutorial_completed');
   }
 }

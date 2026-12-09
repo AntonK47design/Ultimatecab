@@ -8,7 +8,15 @@ const strings = {
     mainMenu: 'Main menu',
     drive: 'Drive',
     garage: 'Garage',
+    testDrive: 'Test drive',
+    cityComplete: 'Every star in every district! You have seen all of the city for now. Keep chasing your records: new districts are on the way.',
+    shop: 'Shop',
+    removeAds: 'No ads',
+    testDriving: 'Test drive',
     leaderboard: 'Leaderboard',
+    world: 'World',
+    worldRanking: 'World ranking',
+    loading: 'Loading…',
     topDrivers: 'Top drivers',
     allScores: 'All scores',
     beFirst: 'Be the first on the board!',
@@ -139,7 +147,15 @@ const strings = {
     mainMenu: 'Hauptmenü',
     drive: 'Fahren',
     garage: 'Garage',
+    testDrive: 'Probefahrt',
+    cityComplete: 'Alle Sterne in allen Stadtteilen! Du hast vorerst die ganze Stadt gesehen. Jag weiter deine Rekorde: neue Stadtteile sind unterwegs.',
+    shop: 'Shop',
+    removeAds: 'Keine Werbung',
+    testDriving: 'Probefahrt',
     leaderboard: 'Bestenliste',
+    world: 'Welt',
+    worldRanking: 'Weltrangliste',
+    loading: 'Lädt…',
     topDrivers: 'Top-Fahrer',
     allScores: 'Alle Ergebnisse',
     beFirst: 'Sei der Erste auf der Liste!',
@@ -265,8 +281,13 @@ const strings = {
 } as const;
 
 export type StringKey = keyof (typeof strings)['en'];
-// The game ships in English; German strings are kept for a later language option.
-export const lang: keyof typeof strings = 'en';
+/** UI language: the platform's language (Playgama 3.4.2) when we have it, English otherwise. */
+export let lang: keyof typeof strings = 'en';
+
+export function setLanguage(code: string) {
+  lang = code.toLowerCase().startsWith('de') ? 'de' : 'en';
+  document.documentElement.lang = lang;
+}
 
 export function t(key: StringKey): string {
   return strings[lang][key] ?? strings.en[key];

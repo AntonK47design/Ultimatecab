@@ -1,5 +1,5 @@
-import { carById, type CarId, type CarModel } from '../config/cars';
-import { careerConfig as cc, MAX_LEVEL, type UpgradeId } from '../config/career';
+import { carById, cars, type CarId, type CarModel } from '../config/cars';
+import { careerConfig as cc, MAX_LEVEL, UPGRADES, type UpgradeId } from '../config/career';
 import { districts, districtById, type District, type DistrictId } from '../config/districts';
 import { Save } from './Save';
 
@@ -74,6 +74,16 @@ export class Career {
 
   private save() {
     Save.write({ progress: { ...(Save.get<object>('progress') ?? {}), ...this.d } });
+  }
+
+  /** Test builds only: every district (3 stars), car, paint and upgrade, plus spending money. */
+  unlockAll() {
+    for (const d of districts) this.d.bestRate[d.id] = Math.max(this.d.bestRate[d.id] ?? 0, d.starGoals[2]);
+    for (const u of UPGRADES) this.d.upgrades[u] = MAX_LEVEL;
+    this.d.paints = cc.paints.map((p) => p.id);
+    this.d.cars = cars.map((c) => c.id);
+    this.d.bank += 100000;
+    this.save();
   }
 
   // ------------------------------------------------------------ bank
@@ -177,8 +187,29 @@ export class Career {
     return true;
   }
 
+  /** Locked vehicle lent for one round after a rewarded video (not saved). */
+  trial: CarId | null = null;
+
   get car(): CarModel {
-    return carById(this.d.car);
+    return carById(this.trial ?? this.d.car);
+  }
+
+  startTrial(id: CarId) {
+    if (this.ownsCar(id)) return false;
+    this.trial = id;
+    return true;
+  }
+
+  /** Ends a test drive; true when one was running (the garage must be re-applied). */
+  endTrial() {
+    const was = this.trial !== null;
+    this.trial = null;
+    return was;
+  }
+
+  /** Rewarded garage money (not counted as round earnings). */
+  addBonus(m: number) {
+    this.addMoney(m);
   }
 
   ownsCar(id: CarId) {
@@ -187,6 +218,7 @@ export class Career {
 
   /** Buy (if needed) and drive a garage vehicle. */
   chooseCar(id: CarId) {
+    this.trial = null;
     const c = carById(id);
     if (!this.ownsCar(id)) {
       if (!this.spend(c.price)) return false;

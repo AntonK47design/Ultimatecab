@@ -1,3 +1,5 @@
+import { Shop } from './Shop';
+import { track } from '../platform/analytics';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { audioConfig } from '../config/audio';
@@ -23,7 +25,7 @@ import { Input, type InputState } from '../input/Input';
 import { PassengerManager, type Delivery, type Ride } from '../passengers/PassengerManager';
 import type { Platform } from '../platform/Platform';
 import { Hud } from '../ui/Hud';
-import { money, t } from '../ui/i18n';
+import { money, t, type StringKey } from '../ui/i18n';
 import { Overlay } from '../ui/Overlay';
 import { Screens } from '../ui/Screens';
 import { Speedometer } from '../ui/Speedometer';
@@ -43,7 +45,7 @@ import { qualityPixelRatio, settings, vibrate } from './Settings';
 import { Stunts, type StuntEvent } from './Stunts';
 import { Career } from './Career';
 import { careerConfig } from '../config/career';
-import { districtById, type District, type DistrictId } from '../config/districts';
+import { districtById, districts, type District, type DistrictId } from '../config/districts';
 
 /** Car values before garage upgrades. */
 /** handling as tuned in vehicle.ts: each garage vehicle overrides some of it */
@@ -134,6 +136,8 @@ export class Game {
   private slowTime = 0;
   private fastTime = 0;
   private fpsSmoothed = 60;
+  private contextLost = false;
+  private shop: Shop;
 
   constructor(
     private platform: Platform,
@@ -147,6 +151,17 @@ export class Game {
     this.renderer.setClearColor(0x000000, 0);
     container.appendChild(this.renderer.domElement);
     this.input.attachMouse(this.renderer.domElement);
+    // WebGL context loss (GPU reset, too many tabs): pause instead of drawing into a dead context
+    this.renderer.domElement.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.contextLost = true;
+      if (this.state === 'playing') this.togglePause();
+      track('webgl_context_lost');
+    });
+    this.renderer.domElement.addEventListener('webglcontextrestored', () => {
+      this.contextLost = false;
+      this.lastTime = performance.now();
+    });
 
     this.scene.fog = new THREE.Fog(palette.skyBottom, gameConfig.fogNear, gameConfig.fogFar);
     this.scene.add(new THREE.HemisphereLight(palette.skyTop, 0xb08f7a, 2.1));
@@ -187,16 +202,22 @@ export class Game {
     this.applyQuality();
     this.touch = new TouchControls(this.input);
     this.hud = new Hud(() => this.togglePause());
+    this.shop = new Shop(platform, this.career);
+    void this.shop.init();
     this.screens = new Screens(
       {
         play: () => this.startRound(),
         restart: () => {
+          this.leaveRound();
           this.maybeInterstitial();
+          this.endTrial();
           this.startRound();
         },
         resume: () => this.resume(),
         mainMenu: () => {
+          this.leaveRound();
           this.maybeInterstitial();
+          this.endTrial();
           this.toMenu();
         },
         continueAd: () => this.continueAd(),
@@ -207,6 +228,23 @@ export class Game {
         dailyAd: () => this.platform.showRewardedAd('daily'),
         moneySfx: () => this.sfx.cash(),
         hasAds: () => this.platform.hasRewardedAds,
+        shopItems: () => this.shop.items,
+        buy: async (id) => {
+          const ok = await this.shop.buy(id);
+          if (ok) this.applyGarage();
+          return ok;
+        },
+        garageCashAd: () => this.platform.showRewardedAd('garage_cash'),
+        testDriveAd: async (id) => {
+          if (!(await this.platform.showRewardedAd('test_drive')) || !this.career.startTrial(id)) return false;
+          this.applyGarage();
+          this.screens.hide();
+          this.startRound();
+          this.hud.toast(`${t('testDriving')}: ${t(`car_${id}` as StringKey)}`, 'good', 2.4);
+          return true;
+        },
+        worldBoard: (m) => this.platform.leaderboardEntries(`money_${m}min`),
+        worldPopup: this.platform.leaderboardType === 'native_popup' ? (m) => this.platform.showLeaderboardPopup(`money_${m}min`) : null,
       },
       this.scores,
       this.career,
@@ -221,7 +259,8 @@ export class Game {
     // platform audio state: apply the current value at startup, then follow its events
     AudioEngine.instance.setPaused('platform-mute', !platform.audioEnabled);
     platform.onAudioChange((on) => AudioEngine.instance.setPaused('platform-mute', !on));
-    new MuteButton();
+    // YouTube has its own mute control: no second one in the game
+    if (this.platform.name !== 'youtube') new MuteButton();
 
     window.addEventListener('resize', () => this.onResize());
     if (debugEnabled) {
@@ -319,10 +358,13 @@ export class Game {
     this.hud.show(false);
     this.screens.showTravel(to);
     this.sfx.timeBonus();
+    track('district_drive_through', { from, to: to.id });
+    this.platform.message('in_game_loading_started');
     setTimeout(() => {
       this.teardownDistrict();
       this.buildDistrict(to);
       this.applyQuality();
+      this.platform.message('in_game_loading_stopped');
       const entry = this.city!.portals.find((p) => p.to === from)!;
       const o = entry.out;
       const yaw = Math.atan2(o.x, o.z); // facing into the city (−out)
@@ -387,10 +429,13 @@ export class Game {
     }
     this.screens.showTravel(d);
     // let the title card paint first, then rebuild in one go
+    track('district_travel', { to: d.id });
+    this.platform.message('in_game_loading_started');
     setTimeout(() => {
       this.teardownDistrict();
       this.buildDistrict(d);
       this.applyQuality();
+      this.platform.message('in_game_loading_stopped');
       this.toMenu();
     }, 60);
   }
@@ -424,7 +469,12 @@ export class Game {
 
   start() {
     this.lastTime = performance.now();
-    this.renderer.setAnimationLoop(() => {
+    let last = 0;
+    this.renderer.setAnimationLoop((now) => {
+      // at most 60 fps: 120 Hz screens would only burn battery and heat
+      if (now - last < 1000 / 60 - 2) return;
+      last = now;
+      if (this.contextLost) return;
       this.frame();
       // game_ready once the first playable frame is on screen
       if (!this.readySent) {
@@ -434,15 +484,17 @@ export class Game {
     });
   }
 
-  /** Interstitial at a natural pause (leaving the results screen), after every second round. */
+  /** Interstitial at every natural pause (after a round); the SDK decides how often one is really shown. */
   private maybeInterstitial() {
     if (this.state !== 'ended') return;
-    if (this.roundsPlayed % rules.interstitialEveryRounds === 0) this.platform.showInterstitial('round_end');
+    this.platform.showInterstitial('round_end');
   }
 
   // ------------------------------------------------------------------ states
   private toMenu() {
+    this.endTrial();
     this.state = 'menu';
+    this.platform.setBanner(true);
     this.hud.show(false);
     this.touch.setEnabled(false);
     this.arrow.setMode('none');
@@ -455,6 +507,7 @@ export class Game {
   }
 
   private startRound() {
+    this.platform.setBanner(false);
     this.resetTaxi();
     this.passengers?.reset(this.taxi.position);
     this.stunts?.reset();
@@ -483,6 +536,7 @@ export class Game {
   }
 
   private endRound() {
+    this.platform.setBanner(true);
     this.roundsPlayed++;
     this.platform.message('level_completed');
     this.state = 'ended';
@@ -497,6 +551,7 @@ export class Game {
     else this.entry = this.scores.add(this.money, this.deliveries, settings.roundMinutes, this.career.district.id);
     const record = this.money > this.bestBefore && this.money > 0;
     const progress = this.bankRound();
+    track('round_finished', { minutes: settings.roundMinutes, district: this.career.district.id, money: this.money, deliveries: this.deliveries, car: this.career.car.id, continued: this.continued });
     if (record) setTimeout(() => this.sfx.record(), 700);
     this.submitScore();
     this.screens.showResults({
@@ -511,10 +566,31 @@ export class Game {
     });
   }
 
+  /** A test drive lasts one round. */
+  private endTrial() {
+    if (this.career.endTrial()) this.applyGarage();
+  }
+
+  /** Leaving a round from the pause menu still counts: money is banked and the result recorded. */
+  private leaveRound() {
+    if (this.state !== 'paused') return;
+    this.roundsPlayed++;
+    this.platform.message('level_completed');
+    if (this.money > 0) {
+      if (this.entry) this.scores.update(this.entry, this.money);
+      else this.entry = this.scores.add(this.money, this.deliveries, settings.roundMinutes, this.career.district.id);
+    }
+    if (this.money > this.banked) this.bankRound();
+    this.submitScore();
+    track('round_left', { minutes: settings.roundMinutes, district: this.career.district.id, money: this.money, deliveries: this.deliveries, time_left: Math.round(this.time) });
+    this.state = 'ended';
+  }
+
   private async continueAd() {
     const ok = await this.platform.showRewardedAd('continue');
     if (!ok) return false;
     this.continued = true;
+    this.platform.setBanner(false);
     this.time = rules.continueSeconds;
     this.hud.setTime(this.time, false);
     this.hud.timeBonus(rules.continueSeconds);
@@ -539,9 +615,14 @@ export class Game {
 
   /** Banks what the round earned since the last time (continue / double), updates stars. */
   private bankRound() {
+    const maxStars = districts.length * 3;
+    const before = this.career.totalStars;
     const r = this.career.recordRound(this.money, settings.roundMinutes, this.money - this.banked);
     this.banked = this.money;
-    return { banked: this.money, stars: r.starsAfter, starsBefore: r.starsBefore, unlocked: r.unlockedNow, nextGoal: this.career.nextGoal(settings.roundMinutes), bank: this.career.bank };
+    const allStars = before < maxStars && this.career.totalStars >= maxStars;
+    if (allStars) track('all_stars');
+    return {
+      allStars, banked: this.money, stars: r.starsAfter, starsBefore: r.starsBefore, unlocked: r.unlockedNow, nextGoal: this.career.nextGoal(settings.roundMinutes), bank: this.career.bank };
   }
 
   /** Daily task: checked whenever money, deliveries or stunts change during a round. */
@@ -565,15 +646,22 @@ export class Game {
     }
   }
 
-  /** Platform leaderboard (YouTube, Yandex, ...): one board per round length. */
+  /**
+   * Global leaderboards: one board per round length (Playgama SaaS, Yandex, ...) plus 'best_round',
+   * the best single round over everything. YouTube keeps only that one main score, and it is
+   * always the saved best, so the score YouTube shows matches the game's own save.
+   */
   private submitScore() {
-    if (this.money > 0) this.platform.submitScore(`money_${settings.roundMinutes}min`, this.money);
+    if (this.platform.name !== 'youtube' && this.money > 0) this.platform.submitScore(`money_${settings.roundMinutes}min`, this.money);
+    const best = this.scores.overallBest;
+    if (best > 0) this.platform.submitScore('best_round', best);
   }
 
   private togglePause() {
     if (this.state === 'playing') {
       this.state = 'paused';
       this.touch.setEnabled(false);
+      this.platform.setBanner(true);
       this.screens.show('pause');
       AudioEngine.instance.setPaused('pause-user', true);
       this.platform.message('level_paused');
@@ -584,6 +672,7 @@ export class Game {
   }
 
   private resume() {
+    this.platform.setBanner(false);
     this.input.reset();
     this.platform.message('level_resumed');
     this.state = 'playing';

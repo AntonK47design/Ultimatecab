@@ -22,6 +22,10 @@ export const careerConfig = {
   dailyBonus: [50, 75, 100, 150, 200, 250, 400],
   /** daily task reward */
   challengeReward: 250,
+
+  /** garage: money for a rewarded video, and how often per session it is offered */
+  garageAdCash: 250,
+  garageAdsPerSession: 3,
 };
 
 export type UpgradeId = 'engine' | 'tires' | 'meter';

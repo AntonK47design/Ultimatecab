@@ -29,6 +29,8 @@ Alle Eingaben laufen auf dieselben Aktionen (Gas, Bremse, Lenken, Hupe), `src/in
 - Bei Werbung, Plattform-Pause, Tab-Wechsel und Fokusverlust werden alle gedrückten Eingaben verworfen.
 - Vibration lässt sich in den Einstellungen abschalten.
 
+Werbung, Ranglisten, Käufe, Analytics, Sprache und YouTube-Regeln: siehe [`docs/PLATFORM.md`](docs/PLATFORM.md).
+
 ## Struktur
 
 | Ordner | Inhalt |

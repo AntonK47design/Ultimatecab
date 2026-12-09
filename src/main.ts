@@ -21,12 +21,13 @@ async function boot() {
   loading.textContent = 'Loading…';
   document.body.appendChild(loading);
 
-  const [{ default: RAPIER }, { Game }, { loadSettings }, { setDevice }, { debugEnabled }] = await Promise.all([
+  const [{ default: RAPIER }, { Game }, { loadSettings }, { setDevice }, { debugEnabled }, { setLanguage }] = await Promise.all([
     import('@dimforge/rapier3d-compat'),
     import('./game/Game'),
     import('./game/Settings'),
     import('./platform/device'),
     import('./debug/DebugPanel'),
+    import('./ui/i18n'),
     import('@fontsource/nunito/latin-700.css'),
     import('@fontsource/nunito/latin-800.css'),
     import('@fontsource/nunito/latin-900.css'),
@@ -34,7 +35,8 @@ async function boot() {
   ]);
   platform.loadingProgress(55);
   loadSettings();
-  setDevice(platform.deviceType);
+  setDevice(platform.deviceType, platform.name);
+  setLanguage(platform.language);
   // canvas textures (shop signs, billboards) are drawn with the UI font
   await Promise.all([RAPIER.init(), document.fonts.load('900 64px Nunito').catch(() => undefined)]);
   platform.loadingProgress(80);
