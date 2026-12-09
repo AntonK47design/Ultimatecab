@@ -274,6 +274,7 @@ export class Screens {
         break;
       case 'quality':
         settings.quality = btn.dataset.q as Quality;
+        settings.qualityPicked = true;
         saveSettings();
         this.hooks.qualityChanged(settings.quality);
         this.show('settings');

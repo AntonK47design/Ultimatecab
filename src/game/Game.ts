@@ -137,6 +137,8 @@ export class Game {
   private slowTime = 0;
   private fastTime = 0;
   private fpsSmoothed = 60;
+  private resLock = 0;
+  private resCheck: { t: number; fps: number; ratio: number } | null = null;
   private contextLost = false;
   private shop: Shop;
 
@@ -144,8 +146,7 @@ export class Game {
     private platform: Platform,
     container: HTMLElement,
   ) {
-    const lowEnd = (navigator.hardwareConcurrency ?? 8) <= 4;
-    this.renderer = new THREE.WebGLRenderer({ antialias: !lowEnd, alpha: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
     this.pixelRatio = Math.min(window.devicePixelRatio, this.maxPixelRatio());
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
@@ -1195,23 +1196,44 @@ export class Game {
     });
   }
 
-  /** Lower the render resolution when frames get slow, raise it again when there is headroom. */
+  /**
+   * Lower the render resolution when frames get slow, raise it again when there is headroom.
+   * Never below `minPixelRatio` (and never below the device's own max × `minPixelRatioShare`), and if
+   * lowering does not make it faster (frame-capped device, e.g. 30 Hz power saving) the step is undone.
+   */
   private updateResolution(dt: number) {
     const fps = 1 / Math.max(dt, 1e-3);
     this.fpsSmoothed += (fps - this.fpsSmoothed) * 0.05;
     const max = Math.min(window.devicePixelRatio, this.maxPixelRatio());
-    if (this.fpsSmoothed < 50) {
+    const min = Math.min(max, Math.max(gameConfig.minPixelRatio, max * gameConfig.minPixelRatioShare));
+    this.resLock = Math.max(0, this.resLock - dt);
+    if (this.resCheck) {
+      this.resCheck.t -= dt;
+      if (this.resCheck.t <= 0) {
+        if (this.fpsSmoothed < this.resCheck.fps * 1.08) {
+          // no gain: the frame rate is not limited by the resolution
+          this.pixelRatio = this.resCheck.ratio;
+          this.renderer.setPixelRatio(this.pixelRatio);
+          this.resLock = 60;
+        }
+        this.resCheck = null;
+        this.slowTime = this.fastTime = 0;
+      }
+      return;
+    }
+    if (this.fpsSmoothed < 45) {
       this.slowTime += dt;
       this.fastTime = 0;
-    } else if (this.fpsSmoothed > 58) {
+    } else if (this.fpsSmoothed > 55) {
       this.fastTime += dt;
       this.slowTime = 0;
     }
-    if (this.slowTime > 2 && this.pixelRatio > 0.75) {
-      this.pixelRatio = Math.max(0.75, this.pixelRatio - 0.25);
+    if (this.slowTime > 3 && this.pixelRatio > min && this.resLock <= 0) {
+      this.resCheck = { t: 3, fps: this.fpsSmoothed, ratio: this.pixelRatio };
+      this.pixelRatio = Math.max(min, this.pixelRatio - 0.25);
       this.renderer.setPixelRatio(this.pixelRatio);
       this.slowTime = 0;
-    } else if (this.fastTime > 5 && this.pixelRatio < max) {
+    } else if (this.fastTime > 4 && this.pixelRatio < max) {
       this.pixelRatio = Math.min(max, this.pixelRatio + 0.25);
       this.renderer.setPixelRatio(this.pixelRatio);
       this.fastTime = 0;
