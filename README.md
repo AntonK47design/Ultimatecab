@@ -3,6 +3,9 @@
 3D-Arcade-Taxispiel im Low-Poly-Stil für Browser (Playgama, YouTube Playables), Handy zuerst.
 Vite + TypeScript, Three.js, Rapier (Raycast-Fahrzeug), eigene Web-Audio-Engine.
 
+**Spielen:** https://antonk47design.github.io/Ultimatecab/ (Tuning-Panel: `?debug` anhängen).
+Jeder Push auf den Entwicklungs-Branch baut und veröffentlicht die Seite automatisch (`.github/workflows/pages.yml`).
+
 ## Starten
 
 ```bash
