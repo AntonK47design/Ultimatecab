@@ -467,8 +467,10 @@ export class Game {
     const c = this.cam.camera;
     const p = this.taxi.renderPos;
     const sway = Math.sin(this.menuAngle);
-    c.position.set(p.x - 4.5 + sway * 1.5, 2.6 + Math.sin(this.menuAngle * 0.6) * 0.4, p.z + 9);
-    c.lookAt(p.x - 3.2 + sway * 0.8, 1.6, p.z - 6);
+    // portrait: taxi centred low in the frame, under the menu
+    const pt = this.cam.portrait;
+    c.position.set(p.x - 4.5 + 3.3 * pt + sway * 1.5, 2.6 + 0.8 * pt + Math.sin(this.menuAngle * 0.6) * 0.4, p.z + 9 + 3 * pt);
+    c.lookAt(p.x - 3.2 + 3.0 * pt + sway * 0.8, 1.6 + 2.8 * pt, p.z - 6);
     this.cam.snap();
   }
 

@@ -220,7 +220,7 @@ export class Taxi {
     this.steer += clamp(delta, -rate * dt, rate * dt);
     if (returning && steerIn !== 0 && Math.abs(this.steer) < 1e-3) this.steer = 0;
     const speedFrac = clamp(Math.abs(fwdSpeed) / cfg.maxSpeed, 0, 1);
-    let maxAngle = (cfg.steerAngleLow + (cfg.steerAngleHigh - cfg.steerAngleLow) * speedFrac) * DEG;
+    let maxAngle = (cfg.steerAngleLow + (cfg.steerAngleHigh - cfg.steerAngleLow) * Math.pow(speedFrac, cfg.steerFalloffPower)) * DEG;
     if (this.drifting) maxAngle = Math.max(maxAngle, 24 * DEG); // room for counter-steer
     this.steerAngle = this.steer * maxAngle;
 

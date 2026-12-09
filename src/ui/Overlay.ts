@@ -1,14 +1,9 @@
 import type { Taxi } from '../vehicle/Taxi';
-import { t } from './i18n';
 
-/** Always-present overlays: rotate hint (portrait phones) and debug stats. */
+/** Debug stats overlay. (Portrait is supported, so there is no rotate hint any more.) */
 export class Overlay {
   private stats: HTMLDivElement | null = null;
   private statsTimer = 0;
-
-  constructor() {
-    el('div', 'rotate-hint', `<div class="rotate-icon">⟳</div><div>${t('rotate')}</div>`);
-  }
 
   enableStats() {
     this.stats = el('div', 'stats', '');

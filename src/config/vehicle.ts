@@ -42,13 +42,15 @@ export const vehicleConfig = {
 
   // --- grip / steering ---
   /** Lenkeinschlag bei 0 / bei Höchsttempo (deg) */
-  steerAngleLow: 35,
-  steerAngleHigh: 12,
+  steerAngleLow: 44,
+  steerAngleHigh: 17,
+  /** >1 keeps more lock at medium speed (lock falls off with speedFrac^this) */
+  steerFalloffPower: 1.7,
   steerBuildTime: 0.2, // s to full lock
   steerReturnTime: 0.15, // s back to centre
   lateralStiffness: 32, // 1/s, how fast sideways velocity is killed
-  frontGrip: 1.25, // friction coefficient
-  rearGrip: 1.2,
+  frontGrip: 1.85, // friction coefficient (arcade: well above real tyres for tight city turns)
+  rearGrip: 1.75,
 
   // --- drift ---
   /** Grip Hinterachse im Drift (0..1, brief: 55 %) */

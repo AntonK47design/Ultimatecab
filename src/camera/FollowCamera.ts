@@ -25,6 +25,12 @@ export class FollowCamera {
   private shakeDuration = 0;
   private shakeAmp = 0;
   private fov = cfg.fovMin;
+
+  /** 0 in landscape, rising to 1 for a tall phone in portrait (9:16 and narrower). */
+  get portrait() {
+    const a = this.camera.aspect;
+    return a >= 1 ? 0 : Math.min(1, (1 - a) / (1 - 9 / 16));
+  }
   private initialised = false;
   private ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
   private look = new THREE.Vector3();
@@ -90,7 +96,12 @@ export class FollowCamera {
       this.focusY + cfg.roofHeight + cfg.lookAboveRoof,
       pos.z - sinY * this.lookAhead,
     );
-    const desired = this.desired.set(pos.x + sinY * cfg.distance, this.focusY + cfg.height, pos.z + cosY * cfg.distance);
+    // portrait screens: a bit further back, higher and wider, so the road ahead stays in view
+    const pt = this.portrait;
+    const distance = cfg.distance * (1 + cfg.portraitDistance * pt);
+    const height = cfg.height * (1 + cfg.portraitHeight * pt);
+    look.y += cfg.portraitLookUp * pt;
+    const desired = this.desired.set(pos.x + sinY * distance, this.focusY + height, pos.z + cosY * distance);
 
     // obstacle check: never put the camera inside a building
     const dir = desired.clone().sub(look);
@@ -118,7 +129,7 @@ export class FollowCamera {
     this.camera.lookAt(look);
 
     // FOV widens with speed
-    const fovT = cfg.fovMin + (cfg.fovMax - cfg.fovMin) * speedFrac;
+    const fovT = (cfg.fovMin + (cfg.fovMax - cfg.fovMin) * speedFrac) * (1 + cfg.portraitFov * pt);
     this.fov += (fovT - this.fov) * follow(dt, 0.3);
     if (Math.abs(this.camera.fov - this.fov) > 0.01) {
       this.camera.fov = this.fov;

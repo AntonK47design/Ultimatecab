@@ -18,4 +18,9 @@ export const cameraConfig = {
   minDistance: 1.6,
   reverseDelay: 1.0, // s of reversing before the camera turns around
   reverseTurnLag: 1.2,
+  // portrait screens (scaled in by how tall the screen is)
+  portraitFov: 0.38, // +38 % vertical field of view
+  portraitDistance: 0.3,
+  portraitHeight: 0.45,
+  portraitLookUp: 0.6, // m
 };
