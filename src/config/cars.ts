@@ -107,13 +107,15 @@ export const cars: CarModel[] = [
       launchAccel: 19,
       // tightest turning of the three: big lock at any speed and the grip to use it
       steerAngleLow: 62,
-      steerAngleHigh: 30,
-      steerFalloffPower: 1.2,
+      steerAngleHigh: 20,
+      steerFalloffPower: 1.6,
       // tyre side forces act at the centre of mass height: cornering cannot roll the scooter over
       lateralForceLift: 0.42,
-      frontGrip: 2.6,
-      rearGrip: 2.4,
-      driftRearGrip: 0.5,
+      // more grip at the back than the front: the short wheelbase must not swing the tail out
+      frontGrip: 2.4,
+      rearGrip: 3.2,
+      driftRearGrip: 0.7,
+      driftMaxAngle: 26, // shallower slides than the cab (40)
       bodyRollPerAccel: -1.8, // negative: leans into the curve
       maxBodyRoll: 16,
       maxBodyPitch: 7,
@@ -123,8 +125,8 @@ export const cars: CarModel[] = [
     },
     // the physics keeps a narrow invisible track so the scooter can't tip over
     wheelX: 0.42,
-    wheelZFront: -0.74,
-    wheelZRear: 0.66,
+    wheelZFront: -0.7,
+    wheelZRear: 0.7,
     chassis: [[0.34, 0.42, 0.95, 0, 0.1, 0]],
     dims: [0.8, 1.4, 2.0],
     bodyHalf: [0.34, 0.5, 0.95],
