@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Wish } from '../config/rules';
+import { rules, type Wish } from '../config/rules';
 import { drawFace, drawWishIcon, type Look } from './icons';
 import { money, t } from './i18n';
 import { el } from './Overlay';
@@ -203,7 +203,9 @@ export class Hud {
     }
     this.distEl.classList.remove('hidden');
     this.distEl.dataset.kind = kind;
-    this.distEl.textContent = meters < 12 ? t('stopHere') : `${Math.round(meters)} m`;
+    // "Stop here" only once a stop actually picks up / drops off (a little inside the radius)
+    const radius = kind === 'passenger' ? rules.pickupRadius : rules.dropRadius;
+    this.distEl.textContent = meters < radius - 0.5 ? t('stopHere') : `${Math.round(meters)} m`;
     this.distEl.style.transform = `translate(${((v.x + 1) / 2) * innerWidth}px, ${((1 - v.y) / 2) * innerHeight}px) translate(-50%, -100%)`;
   }
 
