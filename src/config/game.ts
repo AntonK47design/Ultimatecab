@@ -6,10 +6,9 @@ export const gameConfig = {
   /** dynamic resolution never goes below this, nor below the allowed max × share */
   minPixelRatio: 1,
   minPixelRatioShare: 0.7,
-  /** direction arrow: at least this high above the taxi (m) … */
-  arrowHeight: 2.75,
-  /** … and above the chase camera, so it sits over the horizon and never hides the traffic ahead */
-  arrowAboveCamera: 0.45,
+  /** direction arrow, m above the taxi: low over the roof, so from the chase camera it covers only
+   * the road just in front of the car, not the traffic further ahead */
+  arrowHeight: 1.6,
   fogNear: 60,
   fogFar: 220, // at high quality; also the camera's far plane
   /** view distance per graphics quality (fog end, m): less city to draw on weak phones */
