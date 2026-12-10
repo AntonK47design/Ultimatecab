@@ -4,6 +4,7 @@ import { cityConfig, cityPitch as P } from '../config/city';
 import { trafficConfig as cfg } from '../config/traffic';
 import type { Car } from './ParkedCars';
 import { GROUP_PROP, tagCollider } from './physics';
+import { roundaboutConfig, type RoadLayout } from './RoadFeatures';
 import { pickVehicle, VEHICLES, VehicleMeshes, type VehicleModel } from './vehicleModels';
 /** Grid directions in (x, z). */
 const DIRS: [number, number][] = [
@@ -22,13 +23,18 @@ export interface Blocker {
   half: number;
 }
 
-/** A quadratic Bézier piece of the route (straight pieces use the midpoint as control). */
+/**
+ * A quadratic Bézier piece of the route (straight pieces use the midpoint as control),
+ * or a polyline (`pts`, with running lengths `cum`) for the way round a roundabout.
+ */
 interface Piece {
   p0: THREE.Vector2;
   c: THREE.Vector2;
   p1: THREE.Vector2;
   len: number;
   turn: boolean;
+  pts: THREE.Vector2[] | null;
+  cum: number[];
 }
 
 export interface TrafficCar extends Car {
@@ -69,12 +75,15 @@ export class Traffic {
   private up = new THREE.Vector3(0, 1, 0);
   private tmp = v2();
   private tmp2 = v2();
+  private ta = v2();
+  private tb = v2();
 
   constructor(
     world: RAPIER.World,
     scene: THREE.Scene,
     count: number,
     taxiPos: THREE.Vector3,
+    private roads: RoadLayout | null = null,
   ) {
     this.meshes = new VehicleMeshes(VEHICLES, count, true);
     for (let k = 0; k < count; k++) {
@@ -99,7 +108,7 @@ export class Traffic {
         shadow,
         node: [0, 0],
         dir: 0,
-        piece: { p0: v2(), c: v2(), p1: v2(), len: 1, turn: false },
+        piece: { p0: v2(), c: v2(), p1: v2(), len: 1, turn: false, pts: null, cum: [] },
         s: 0,
         speed: 0,
         cruise: (cfg.cruiseSpeed + (Math.random() * 2 - 1) * cfg.speedVariation) * (model.mass > 4000 ? 0.85 : 1),
@@ -130,6 +139,7 @@ export class Traffic {
     pc.c.copy(pc.p0).add(pc.p1).multiplyScalar(0.5);
     pc.len = P - 2 * M;
     pc.turn = false;
+    pc.pts = null;
   }
 
   /** Turn (or go straight) through the intersection at the end of the current road. */
@@ -159,6 +169,16 @@ export class Traffic {
     const pc = car.piece;
     pc.p0.set(n.x - d[0] * M + r1.x, n.y - d[1] * M + r1.y);
     pc.p1.set(n.x + e[0] * M + r2.x, n.y + e[1] * M + r2.y);
+    const rb = this.roads?.isRoundabout(ni, nj) ?? false;
+    if (rb) {
+      // straight on, left or back: round the island; right: a wide curve past it
+      this.roundaboutPath(pc, n, d, e, d2 === (car.dir + 1) % 4 ? new THREE.Vector2(n.x + (r1.x + r2.x) * 1.55, n.y + (r1.y + r2.y) * 1.55) : null);
+      pc.turn = true;
+      car.node = [ni, nj];
+      car.dir = d2;
+      return;
+    }
+    pc.pts = null;
     if (d2 === car.dir) pc.c.copy(pc.p0).add(pc.p1).multiplyScalar(0.5);
     else if (d2 === (car.dir + 2) % 4) pc.c.set(n.x + d[0] * M, n.y + d[1] * M);
     else pc.c.set(n.x + r1.x + r2.x, n.y + r1.y + r2.y);
@@ -177,12 +197,78 @@ export class Traffic {
     car.dir = d2;
   }
 
+  /**
+   * Counter-clockwise round the island (right-hand traffic): in along the lane, onto the ring,
+   * off again at the exit, then smoothed. Angles are measured as atan2(x, z) round the centre.
+   */
+  private roundaboutPath(pc: Piece, n: THREE.Vector2, d: [number, number], e: [number, number], corner: THREE.Vector2 | null) {
+    const R = roundaboutConfig.ring;
+    const ang = (p: THREE.Vector2) => Math.atan2(p.x - n.x, p.y - n.y);
+    const a0 = ang(pc.p0);
+    let span = ang(pc.p1) - a0;
+    while (span <= 0.05) span += Math.PI * 2;
+    while (span > Math.PI * 2 + 0.05) span -= Math.PI * 2;
+    const m = Math.min(0.45, span * 0.3);
+    let pts: THREE.Vector2[] = [pc.p0.clone(), new THREE.Vector2(pc.p0.x + d[0] * 1.2, pc.p0.y + d[1] * 1.2)];
+    const steps = corner ? -1 : Math.max(1, Math.ceil((span - 2 * m) / 0.3));
+    if (corner) pts.push(corner);
+    for (let k = 0; k <= steps; k++) {
+      const a = a0 + m + ((span - 2 * m) * k) / steps;
+      pts.push(new THREE.Vector2(n.x + Math.sin(a) * R, n.y + Math.cos(a) * R));
+    }
+    pts.push(new THREE.Vector2(pc.p1.x - e[0] * 1.2, pc.p1.y - e[1] * 1.2), pc.p1.clone());
+    // Chaikin smoothing, ends kept
+    for (let it = 0; it < 3; it++) {
+      const s: THREE.Vector2[] = [pts[0]];
+      for (let k = 0; k < pts.length - 1; k++) {
+        const a = pts[k];
+        const b = pts[k + 1];
+        s.push(a.clone().lerp(b, 0.25), a.clone().lerp(b, 0.75));
+      }
+      s.push(pts[pts.length - 1]);
+      pts = s;
+    }
+    pc.pts = pts;
+    pc.cum = [0];
+    for (let k = 1; k < pts.length; k++) pc.cum.push(pc.cum[k - 1] + pts[k].distanceTo(pts[k - 1]));
+    pc.len = pc.cum[pc.cum.length - 1];
+  }
+
+  /** Segment k of a polyline piece and the fraction f along it at parameter t. */
+  private seg(pc: Piece, t: number): [number, number] {
+    const target = t * pc.len;
+    const cum = pc.cum;
+    let k = 0;
+    while (k < cum.length - 2 && cum[k + 1] < target) k++;
+    const l = cum[k + 1] - cum[k];
+    return [k, l > 1e-6 ? Math.min(1, Math.max(0, (target - cum[k]) / l)) : 0];
+  }
+
   private evalPiece(pc: Piece, t: number, out: THREE.Vector2) {
+    if (pc.pts) {
+      const [k, f] = this.seg(pc, t);
+      return out.copy(pc.pts[k]).lerp(pc.pts[k + 1], f);
+    }
     const u = 1 - t;
     return out.set(u * u * pc.p0.x + 2 * u * t * pc.c.x + t * t * pc.p1.x, u * u * pc.p0.y + 2 * u * t * pc.c.y + t * t * pc.p1.y);
   }
 
   private tangent(pc: Piece, t: number, out: THREE.Vector2) {
+    if (pc.pts) {
+      // chord over ±0.5 m of the path: smooth heading, no twitch at the polyline joints
+      // (past the ends the path carries straight on, so the heading matches the next piece)
+      const at = (u: number, o: THREE.Vector2) => {
+        const p = pc.pts!;
+        const L = pc.len;
+        if (u < 0) return o.subVectors(p[1], p[0]).setLength(u * L).add(p[0]);
+        if (u > 1) return o.subVectors(p[p.length - 1], p[p.length - 2]).setLength((u - 1) * L).add(p[p.length - 1]);
+        return this.evalPiece(pc, u, o);
+      };
+      const dt = 0.5 / pc.len;
+      const a = at(t - dt, this.ta);
+      const b = at(t + dt, this.tb);
+      return out.subVectors(b, a).normalize();
+    }
     const u = 1 - t;
     out.set(2 * u * (pc.c.x - pc.p0.x) + 2 * t * (pc.p1.x - pc.c.x), 2 * u * (pc.c.y - pc.p0.y) + 2 * t * (pc.p1.y - pc.c.y));
     if (out.lengthSq() < 1e-8) out.set(pc.p1.x - pc.p0.x, pc.p1.y - pc.p0.y);

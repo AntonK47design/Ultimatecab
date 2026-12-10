@@ -12,6 +12,7 @@ import { decorConfig } from '../config/decor';
 import { dname } from '../ui/i18n';
 import { GROUP_STATIC, tagCollider, type ImpactMaterial, type Surface } from './physics';
 import { Props } from './Props';
+import { RoadLayout, roundaboutConfig as RB } from './RoadFeatures';
 import { districts, type District, type DistrictId } from '../config/districts';
 
 
@@ -50,6 +51,8 @@ export class City {
   readonly sights: { pos: THREE.Vector3; radius: number }[] = [];
   /** landmark position (ambience centre outside Midtown) */
   readonly landmarkPos: THREE.Vector3;
+  /** roundabouts and rounded corners of this district */
+  readonly roads: RoadLayout;
   private staticM = new Merger('none', cfg.chunkSize);
   private buildingM = new Merger('facade', cfg.chunkSize);
   /** shiny curtain-wall towers (Financial District) */
@@ -90,6 +93,7 @@ export class City {
     const [ti, tj] = decorConfig.timesSquare;
     this.timesSquare = new THREE.Vector3(this.roadCoord(ti), 0, this.roadCoord(tj));
     this.landmarkPos = new THREE.Vector3(this.blockCenter(d.landmarkBlock[0]), 0, this.blockCenter(d.landmarkBlock[1]));
+    this.roads = new RoadLayout(d);
     this.build();
     const bc = (b: [number, number]) => new THREE.Vector3(this.blockCenter(b[0]), 0, this.blockCenter(b[1]));
     const R = rules.touristRadius;
@@ -262,15 +266,17 @@ export class City {
         const slabColor = isPark ? palette.grass : isPlaza ? 0xcbbba5 : isYard ? 0x9a948c : 0xb9b2aa;
         if (isPark || isPlaza) this.parkSpots.push(new THREE.Vector3(cx, 0, cz));
         if (isSite || isYard) this.constructionSpots.push(new THREE.Vector3(cx, 0, cz));
-        // sidewalk slab = curb
-        this.staticM.box(B, sh, B, cx, sh / 2, cz, slabColor);
+        // sidewalk slab = curb (rounded corners at some crossings)
+        const corners = this.roads.blockCorners(i, j);
+        if (corners.some((r) => r > 0)) this.roundedSlab(cx, cz, corners, slabColor, surface);
+        else this.staticM.box(B, sh, B, cx, sh / 2, cz, slabColor);
         if (isPark) {
           // paved rim around the park
           for (const [w, d, ox, oz] of [[B, sw, 0, -(B - sw) / 2], [B, sw, 0, (B - sw) / 2], [sw, B, -(B - sw) / 2, 0], [sw, B, (B - sw) / 2, 0]]) {
             this.staticM.box(w, 0.02, d, cx + ox, sh + 0.01, cz + oz, 0xb9b2aa);
           }
         }
-        this.boxCollider(B, sh, B, cx, sh / 2, cz, 'concrete', surface);
+        if (!corners.some((r) => r > 0)) this.boxCollider(B, sh, B, cx, sh / 2, cz, 'concrete', surface);
 
         if (isPark) this.buildPark(cx, cz);
         else if (isPlaza) this.buildPlaza(cx, cz);
@@ -284,6 +290,8 @@ export class City {
         if (!isPark && !isYard) this.addStreetTrees(cx, cz);
       }
     }
+
+    for (const [i, j] of this.roads.roundabouts) this.buildRoundabout(this.roadCoord(i), this.roadCoord(j));
 
     // parked cars along the curbs
     for (let k = 0; k <= n; k++) {
@@ -335,6 +343,117 @@ export class City {
     this.scene.add(this.glassM.buildChunks(new THREE.MeshPhongMaterial({ vertexColors: true, map: glassTexture(), specular: 0x8899aa, shininess: 70 })));
     this.scene.add(this.glowM.buildChunks(new THREE.MeshBasicMaterial({ vertexColors: true })));
     this.cars.finish();
+  }
+
+  /**
+   * Block slab with rounded corners (radii: −x−z, +x−z, +x+z, −x+z). Mesh and collider are one convex hull,
+   * so the curb is smooth all the way round.
+   */
+  private roundedSlab(cx: number, cz: number, radii: [number, number, number, number], color: number, surface: Surface) {
+    const h = cfg.blockSize / 2;
+    const sh = cfg.sidewalkHeight;
+    const pts: THREE.Vector3[] = [];
+    const signs: [number, number][] = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    signs.forEach(([sx, sz], k) => {
+      const r = radii[k];
+      if (r <= 0) {
+        pts.push(new THREE.Vector3(sx * h, 0, sz * h));
+        return;
+      }
+      // arc around (sx (h − r), sz (h − r)) from the side facing x to the side facing z
+      const ox = sx * (h - r);
+      const oz = sz * (h - r);
+      for (let s = 0; s <= 6; s++) {
+        const a = (s / 6) * (Math.PI / 2);
+        pts.push(new THREE.Vector3(ox + sx * r * Math.cos(a), 0, oz + sz * r * Math.sin(a)));
+      }
+    });
+    const all = [...pts, ...pts.map((p) => new THREE.Vector3(p.x, sh, p.z))];
+    this.staticM.add(new ConvexGeometry(all), color, new THREE.Matrix4().makeTranslation(cx, 0, cz));
+    const flat = new Float32Array(all.flatMap((p) => [p.x, p.y, p.z]));
+    const c = this.world.createCollider(RAPIER.ColliderDesc.convexHull(flat)!.setCollisionGroups(GROUP_STATIC).setFriction(0.7), this.staticBody(cx, 0, cz));
+    tagCollider(c, { material: 'concrete', surface });
+  }
+
+  /**
+   * Roundabout at a crossing: a low island with a curb (you can bump over it), a painted apron,
+   * give-way teeth and a round sign at every entry, and a centrepiece in the district's style.
+   */
+  private buildRoundabout(x: number, z: number) {
+    const S = this.staticM;
+    const t = this.district.theme;
+    const flatRing = (r0: number, r1: number, y: number, color: number) =>
+      S.add(new THREE.RingGeometry(r0, r1, 40, 1), color, new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2), new THREE.Vector3(1, 1, 1)));
+    const at = (px: number, py: number, pz: number) => new THREE.Matrix4().makeTranslation(px, py, pz);
+    const H = RB.islandHeight;
+    // apron (cobbles, slightly reddish) with a white edge line, then the curb and the island top
+    flatRing(RB.island, RB.apron, 0.012, t === 'harbor' ? 0x8f8478 : 0x8a6a5c);
+    flatRing(RB.apron, RB.apron + 0.25, 0.014, palette.line);
+    S.add(new THREE.CylinderGeometry(RB.island, RB.island + 0.1, H, 32), 0xd9d4c7, at(x, H / 2, z));
+    const top = t === 'harbor' ? 0x9a948c : t === 'finance' ? 0x8c9aa3 : palette.grass;
+    S.add(new THREE.CylinderGeometry(RB.island - 0.35, RB.island - 0.35, 0.04, 32), top, at(x, H + 0.01, z));
+    const island = this.world.createCollider(RAPIER.ColliderDesc.cylinder(H / 2, RB.island).setCollisionGroups(GROUP_STATIC).setFriction(0.7), this.staticBody(x, H / 2, z));
+    tagCollider(island, { material: 'concrete', surface: t === 'harbor' || t === 'finance' ? 'cobble' : 'grass' });
+
+    // centrepiece (solid: drive round it, not through it)
+    const y = H;
+    const solid = (hh: number, r: number) => {
+      const c = this.world.createCollider(RAPIER.ColliderDesc.cylinder(hh, r).setCollisionGroups(GROUP_STATIC), this.staticBody(x, y + hh, z));
+      tagCollider(c, { material: 'concrete' });
+    };
+    if (t === 'midtown') {
+      // fountain: basin, rim, water, a jet column
+      S.add(new THREE.CylinderGeometry(2, 2.1, 0.7, 20), 0xcbbba5, at(x, y + 0.35, z));
+      S.add(new THREE.CylinderGeometry(1.75, 1.75, 0.05, 20), 0x5fa8d3, at(x, y + 0.66, z));
+      S.add(new THREE.CylinderGeometry(0.35, 0.5, 1.6, 8), 0xcbbba5, at(x, y + 1.2, z));
+      S.add(new THREE.CylinderGeometry(0.9, 0.9, 0.18, 12), 0xcbbba5, at(x, y + 2, z));
+      this.glowM.add(new THREE.ConeGeometry(0.45, 1.3, 8), 0xbfe6ff, at(x, y + 2.7, z));
+      solid(0.6, 2.1);
+    } else if (t === 'brownstone') {
+      // an old oak on a brick ring with a bench round it
+      S.add(new THREE.CylinderGeometry(1.5, 1.5, 0.5, 16), 0x9c4a36, at(x, y + 0.25, z));
+      S.add(new THREE.CylinderGeometry(0.35, 0.5, 3.4, 6), 0x6e5038, at(x, y + 1.9, z));
+      for (const [ox, oy, oz, r, c] of [[0, 5, 0, 2.4, 0x4f8f45], [1.1, 4.3, 0.6, 1.6, 0x5a9e4c], [-1, 4.5, -0.5, 1.7, 0x63a352]] as const) {
+        S.add(new THREE.IcosahedronGeometry(r, 0), c, at(x + ox, y + oy, z + oz));
+      }
+      solid(1.6, 1.5);
+    } else if (t === 'harbor') {
+      // a big anchor on a plinth and a flag mast
+      S.add(new THREE.BoxGeometry(2.6, 0.8, 2.6), 0x6b6560, at(x, y + 0.4, z));
+      S.add(new THREE.BoxGeometry(0.35, 2.6, 0.35), 0x2f3438, at(x, y + 2.1, z));
+      S.add(new THREE.BoxGeometry(1.6, 0.25, 0.3), 0x2f3438, at(x, y + 3.1, z));
+      S.add(new THREE.TorusGeometry(1, 0.16, 6, 14, Math.PI), 0x2f3438, new THREE.Matrix4().compose(new THREE.Vector3(x, y + 1.6, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI), new THREE.Vector3(1, 1, 1)));
+      S.add(new THREE.CylinderGeometry(0.06, 0.08, 8, 6), 0xe9e4dc, at(x + 1.6, y + 4, z + 1.6));
+      S.box(1.6, 1, 0.05, x + 2.45, y + 7.3, z + 1.6, 0xc8453a);
+      solid(1.6, 1.4);
+    } else {
+      // finance: a polished gold sphere on a dark stone plinth
+      S.add(new THREE.CylinderGeometry(1.3, 1.5, 1.2, 8), 0x3a3f48, at(x, y + 0.6, z));
+      S.add(new THREE.IcosahedronGeometry(1.4, 1), 0xd9b24a, at(x, y + 2.5, z));
+      solid(1.9, 1.5);
+    }
+
+    // entries: give-way teeth across the incoming lane, a round blue sign on the right-hand corner
+    const dirs: [number, number][] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+    for (const [dx, dz] of dirs) {
+      // a car arriving from −d: its lane lies to its right, at (−dz, dx) seen in its direction of travel
+      const [rx, rz] = [-dz, dx];
+      const back = 9.3;
+      for (let l = 0.9; l < cfg.roadWidth / 2; l += 1.2) {
+        const px = x - dx * back + rx * l;
+        const pz = z - dz * back + rz * l;
+        S.add(new THREE.CylinderGeometry(0.45, 0.45, 0.02, 3), palette.line, new THREE.Matrix4().compose(new THREE.Vector3(px, 0.013, pz), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(dx, dz) + Math.PI / 2), new THREE.Vector3(1, 1, 1)));
+      }
+      const sx = x - dx * 10 + rx * 8.6;
+      const sz = z - dz * 10 + rz * 8.6;
+      const sy = cfg.sidewalkHeight;
+      S.add(new THREE.CylinderGeometry(0.05, 0.05, 2.4, 6), 0x8a939c, at(sx, sy + 1.2, sz));
+      const face = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, Math.atan2(dx, dz), 0, 'YXZ'));
+      S.add(new THREE.CylinderGeometry(0.4, 0.4, 0.05, 16), 0x2f6fc8, new THREE.Matrix4().compose(new THREE.Vector3(sx, sy + 2.5, sz), face, new THREE.Vector3(1, 1, 1)));
+      S.add(new THREE.TorusGeometry(0.24, 0.04, 4, 12, Math.PI * 1.5), 0xffffff, new THREE.Matrix4().compose(new THREE.Vector3(sx - dx * 0.035, sy + 2.5, sz - dz * 0.035), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(dx, dz)), new THREE.Vector3(1, 1, 1)));
+      const pole = this.world.createCollider(RAPIER.ColliderDesc.cylinder(1.2, 0.08).setCollisionGroups(GROUP_STATIC), this.staticBody(sx, sy + 1.2, sz));
+      tagCollider(pole, { material: 'metal' });
+    }
   }
 
   private buildLot(cx: number, cz: number) {

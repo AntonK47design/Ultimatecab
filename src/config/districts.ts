@@ -72,6 +72,10 @@ export interface District {
   timesSquare: boolean;
   /** elevated train on this avenue (road index), -1 = none */
   elevatedAvenue: number;
+  /** roundabouts in place of these crossings (road node i, j; rules in world/RoadFeatures.ts) */
+  roundabouts: [number, number][];
+  /** share of the other crossings whose block corners are rounded (0..1) */
+  roundCorners: number;
   /** glass towers: their colours (drawn with a shiny curtain-wall texture) and share of buildings */
   glassColors: number[];
   glassShare: number;
@@ -136,6 +140,8 @@ export const districts: District[] = [
     landmark: 'artDeco',
     timesSquare: true,
     elevatedAvenue: -1,
+    roundabouts: [[2, 3], [7, 2], [8, 7], [2, 7], [5, 8]],
+    roundCorners: 0.18,
     glassColors: [],
     glassShare: 0,
     centreMinHeight: 26,
@@ -180,6 +186,8 @@ export const districts: District[] = [
     landmark: 'bridgeTower',
     timesSquare: false,
     elevatedAvenue: -1,
+    roundabouts: [[2, 4], [8, 2], [7, 7], [3, 8]],
+    roundCorners: 0.18,
     glassColors: [],
     glassShare: 0,
     centreMinHeight: 11,
@@ -224,6 +232,8 @@ export const districts: District[] = [
     landmark: 'gantry',
     timesSquare: false,
     elevatedAvenue: -1,
+    roundabouts: [[3, 3], [8, 4], [3, 7], [7, 8]],
+    roundCorners: 0.18,
     glassColors: [],
     glassShare: 0,
     centreMinHeight: 11,
@@ -268,6 +278,8 @@ export const districts: District[] = [
     landmark: 'exchange',
     timesSquare: false,
     elevatedAvenue: 4,
+    roundabouts: [[2, 2], [7, 3], [6, 8], [2, 7]],
+    roundCorners: 0.18,
     glassColors: [0x6f9cc2, 0x5a8fa8, 0x86a9c9, 0x4f7f99, 0x8fb5c4],
     glassShare: 0.5,
     centreMinHeight: 34,
