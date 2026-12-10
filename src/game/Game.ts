@@ -1,3 +1,4 @@
+import { adsConfig } from '../config/ads';
 import { samples } from '../audio/Samples';
 import { Shop } from './Shop';
 import { track } from '../platform/analytics';
@@ -86,8 +87,9 @@ export class Game {
   private confetti: Confetti;
   private minimap: Minimap;
   private levelStartPending = false;
-  /** The very first round of a new player: no interstitial after it. */
-  private introRound = false;
+  /** Seconds driven since the last interstitial request, and how many are needed for the next. */
+  private playSinceAd = 0;
+  private playForAd = adsConfig.firstAfterPlay;
   private column: LightColumn;
   /** gold column over the sight a tourist wants to see */
   private sightColumn: LightColumn;
@@ -291,7 +293,6 @@ export class Game {
       // very first start: straight into a 1-minute round, the menu comes after it
       this.toMenu();
       settings.roundMinutes = 1;
-      this.introRound = true;
       this.screens.hide();
       this.startRound();
     } else this.toMenu();
@@ -523,14 +524,12 @@ export class Game {
     });
   }
 
-  /** Interstitial at every natural pause after a round, except the intro round; the SDK decides how often one is really shown. */
+  /** Interstitial at a round end, only after enough driving since the last request (adsConfig). */
   private maybeInterstitial() {
-    // a new player's first round ends in the first minute: never greet them with an ad
-    if (this.introRound) {
-      this.introRound = false;
-      return;
-    }
     if (this.state !== 'ended') return;
+    if (this.playSinceAd < this.playForAd) return;
+    this.playSinceAd = 0;
+    this.playForAd = adsConfig.betweenPlay;
     this.platform.showInterstitial('round_end');
   }
 
@@ -814,7 +813,10 @@ export class Game {
       else this.cam.update(frameDt, this.taxi);
     }
 
-    if (this.state === 'playing') this.updateRound(frameDt);
+    if (this.state === 'playing') {
+      this.updateRound(frameDt);
+      this.playSinceAd += frameDt;
+    }
     if (this.state === 'playing') this.checkPortals();
     this.passengers?.update(frameDt, this.taxi, this.cam.camera.position, this.state === 'playing');
     this.updateTargets();

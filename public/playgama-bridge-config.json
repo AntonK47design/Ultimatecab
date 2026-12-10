@@ -36,7 +36,7 @@
                 }
             ]
         },
-        "minimumDelayBetweenInterstitial": 240,
+        "minimumDelayBetweenInterstitial": 300,
         "initialInterstitialDelay": 300
     },
     "leaderboards": [
