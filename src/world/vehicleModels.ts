@@ -621,6 +621,9 @@ export class VehicleMeshes {
       }
       b.hi.count = h;
       b.lo.count = l;
+      // an empty instanced mesh still costs a draw call (and one in the shadow pass)
+      b.hi.visible = h > 0;
+      b.lo.visible = l > 0;
       b.hi.instanceMatrix.needsUpdate = b.hi.instanceColor!.needsUpdate = true;
       b.lo.instanceMatrix.needsUpdate = b.lo.instanceColor!.needsUpdate = true;
     }

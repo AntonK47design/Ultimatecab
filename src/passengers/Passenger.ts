@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { palette } from '../config/palette';
 import type { Wish } from '../config/rules';
 import { drawWishIcon, type Look } from '../ui/icons';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   armGeometry,
   bagGeometry,
@@ -65,7 +66,12 @@ const shared = {
   torso: new Map<BodyKind, THREE.BufferGeometry>(),
   hair: new Map<HairKind, THREE.BufferGeometry>(),
 };
-const part = (geo: THREE.BufferGeometry, look: Look) => new THREE.Mesh(bake(geo.clone(), look), bakedPersonMaterial);
+/** Arms and legs: no shadow of their own (the body casts one, the blob lies under them). */
+const limb = (geo: THREE.BufferGeometry, look: Look) => {
+  const m = new THREE.Mesh(bake(geo.clone(), look), bakedPersonMaterial);
+  m.userData.noCast = true;
+  return m;
+};
 
 /**
  * Low-poly figure: hips with torso, head and two arms on their joints, two legs,
@@ -79,7 +85,6 @@ export class Passenger {
   private legL = new THREE.Group();
   private legR = new THREE.Group();
   private hips = new THREE.Group();
-  private headPivot = new THREE.Group();
   private figure = new THREE.Group();
   private marker: THREE.Sprite;
   private markerTex: THREE.CanvasTexture;
@@ -103,21 +108,21 @@ export class Passenger {
     if (!shared.hair.has(o.hair)) shared.hair.set(o.hair, hairGeometry(o.hair));
 
     this.hips.position.y = RIG.hip;
-    const torso = part(shared.torso.get(o.body)!, look);
-    torso.scale.set(o.build, 1, o.build);
-    this.hips.add(torso);
-    if (o.bag) this.hips.add(part(shared.bag, look));
-    this.headPivot.position.y = RIG.neckY;
-    this.headPivot.add(part(shared.head, look), part(shared.hair.get(o.hair)!, look));
-    this.hips.add(this.headPivot);
+    // torso, backpack, head and hair in one mesh: a figure costs 5 draw calls, not 8
+    const upper = [shared.torso.get(o.body)!.clone().scale(o.build, 1, o.build)];
+    if (o.bag) upper.push(shared.bag.clone().scale(o.build, 1, o.build));
+    upper.push(shared.head.clone().translate(0, RIG.neckY, 0), shared.hair.get(o.hair)!.clone().translate(0, RIG.neckY, 0));
+    const body = mergeGeometries(upper)!;
+    upper.forEach((g) => g.dispose());
+    this.hips.add(new THREE.Mesh(bake(body, look), bakedPersonMaterial));
     for (const [arm, x] of [[this.armL, -1], [this.armR, 1]] as [THREE.Group, number][]) {
       arm.position.set(x * RIG.shoulderX * o.build, RIG.shoulderY, 0);
-      arm.add(part(shared.arm, look));
+      arm.add(limb(shared.arm, look));
       this.hips.add(arm);
     }
     for (const [leg, x] of [[this.legL, -1], [this.legR, 1]] as [THREE.Group, number][]) {
       leg.position.set(x * RIG.legX, RIG.hip, 0);
-      leg.add(part(shared.leg, look));
+      leg.add(limb(shared.leg, look));
       this.figure.add(leg);
     }
     this.figure.add(this.hips);
@@ -244,7 +249,6 @@ export class Passenger {
           this.armL.rotation.z = -0.15;
           this.hips.rotation.x = 0.08;
           this.hips.rotation.z = -0.06;
-          this.headPivot.rotation.z = 0.08;
           fig.position.y = Math.abs(Math.sin(this.t * 6)) * 0.08;
         } else {
           // waiting: weight shifting from foot to foot, looking around
@@ -254,8 +258,6 @@ export class Passenger {
           this.hips.rotation.z = sway * 0.03;
           this.legL.rotation.z = -0.03 + sway * 0.02;
           this.legR.rotation.z = 0.03 + sway * 0.02;
-          this.headPivot.rotation.y = Math.sin(this.t * 0.7) * 0.5;
-          this.headPivot.rotation.z = 0;
           fig.position.y = Math.abs(Math.sin(this.t * 1.3)) * 0.01;
         }
         break;
@@ -264,7 +266,6 @@ export class Passenger {
         const k = Math.min(1, this.modeTime / this.boardDur);
         const e = k * k * (3 - 2 * k);
         this.root.position.lerpVectors(this.boardFrom, this.boardTo, e * this.boardReach);
-        this.headPivot.rotation.set(0, 0, 0);
         this.legL.rotation.z = this.legR.rotation.z = 0;
         if (this.boardReach < 1) {
           // no door: the old hop into the car
@@ -294,11 +295,9 @@ export class Passenger {
         this.legL.rotation.x = this.legR.rotation.x = -hop * 0.8;
         this.armR.rotation.z = 2.7 + Math.sin(this.modeTime * 14) * 0.25;
         this.armL.rotation.z = -2.7 - Math.sin(this.modeTime * 14) * 0.25;
-        this.headPivot.rotation.x = -0.2;
         if (this.modeTime > 1.6) {
           this.mode = 'leave';
           this.modeTime = 0;
-          this.headPivot.rotation.x = 0;
         }
         break;
       }

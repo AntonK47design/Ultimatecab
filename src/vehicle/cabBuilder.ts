@@ -523,18 +523,21 @@ export function buildCab(d: CabDesign, wheelLocal: THREE.Vector3[], wheelRadius:
 
   // ---------------- door groups (hinge at the front edge of each door)
   const doors: TaxiDoor[] = [];
+  // the front doors never open: both go into the body as one mesh per material (fewer draw calls)
+  const fixed = new Bucket();
   for (const side of [-1, 1]) {
     for (const which of ['front', 'rear'] as const) {
       const [z0, z1] = which === 'rear' ? d.rearDoor : d.frontDoor;
       const pivot = new THREE.Group();
       const hx = side * (XO + 0.02);
       pivot.position.set(hx, 0, z0);
-      const b = new Bucket();
+      const b = which === 'rear' ? new Bucket() : fixed;
       for (const { m, g } of doorParts[which]) {
         const gg = side > 0 ? g.clone() : mirrorFor(m, g);
-        gg.translate(-hx, 0, -z0);
+        if (which === 'rear') gg.translate(-hx, 0, -z0);
         b.add(m, gg);
       }
+      if (which === 'front') continue;
       const holder = new THREE.Group();
       b.flush(holder);
       for (const c of holder.children) {
@@ -543,8 +546,17 @@ export function buildCab(d: CabDesign, wheelLocal: THREE.Vector3[], wheelRadius:
       }
       pivot.add(...holder.children);
       body.add(pivot);
-      if (which === 'rear') doors.push({ pivot, side, center: new THREE.Vector3(side * (XO + 0.55), d.bottom + 0.1, (z0 + z1) / 2), maxAngle: 1.2 });
+      doors.push({ pivot, side, center: new THREE.Vector3(side * (XO + 0.55), d.bottom + 0.1, (z0 + z1) / 2), maxAngle: 1.2 });
     }
+  }
+  {
+    const holder = new THREE.Group();
+    fixed.flush(holder);
+    for (const c of holder.children) {
+      const mesh = c as THREE.Mesh;
+      if (mesh.material === paint) white(mesh.geometry);
+    }
+    body.add(...holder.children);
   }
   for (const { g } of [...doorParts.front, ...doorParts.rear]) g.dispose();
 
@@ -558,25 +570,36 @@ export function buildCab(d: CabDesign, wheelLocal: THREE.Vector3[], wheelRadius:
   const rimGeo = disc(0.6, 0.355);
   const hubGeo = disc(d.wheel === 'alloy' ? 0.5 : 0.52, 0.365, d.wheel === 'alloy' ? 5 : 12);
   const capGeo = disc(0.16, 0.375, 8);
-  const tireMat = mat(palette.tire);
-  const wallMat = mat(0xf1ede2);
-  const rimMat = d.wheel === 'alloy' ? gloss(0xb9bcc2, 0x8c9098, 40) : chrome;
-  const hubMat = d.wheel === 'alloy' ? mat(0x3a3c44) : gloss(0xc9c3b6, 0xb0aaa0, 60);
+  // one mesh per wheel: the parts are told apart by vertex colour (4 draw calls instead of up to 28)
+  const tireC = new THREE.Color(palette.tire);
+  const darkRim = new THREE.Color(0x3c3a42);
+  const parts: [THREE.BufferGeometry, THREE.Color][] = [
+    [tireGeo, tireC],
+    [treadGeo, tireC],
+  ];
+  if (d.wheel === 'whitewall') parts.push([wallGeo, new THREE.Color(0xf1ede2)], [innerGeo, tireC]);
+  parts.push(
+    [rimGeo, d.wheel === 'alloy' ? new THREE.Color(0xb9bcc2) : darkRim],
+    [hubGeo, d.wheel === 'alloy' ? new THREE.Color(0x3a3c44) : new THREE.Color(0xc9c3b6)],
+    [capGeo, d.wheel === 'alloy' ? new THREE.Color(0xb9bcc2) : new THREE.Color(0x4a4752)],
+  );
+  const wheelGeo = mergeGeometries(
+    parts.map(([g, c]) => {
+      const n = g.getAttribute('position').count;
+      const col = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) col.set([c.r, c.g, c.b], i * 3);
+      return g.clone().setAttribute('color', new THREE.BufferAttribute(col, 3));
+    }),
+  )!;
+  for (const g of [tireGeo, treadGeo, wallGeo, innerGeo, rimGeo, hubGeo, capGeo]) g.dispose();
+  const wheelMat = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 40, specular: 0x404040 });
   const wheelPivots: THREE.Group[] = [];
   const wheelSpins: THREE.Group[] = [];
   for (const p of wheelLocal) {
     const pivot = new THREE.Group();
     pivot.position.copy(p);
     const spin = new THREE.Group();
-    spin.add(new THREE.Mesh(tireGeo, tireMat));
-    spin.add(new THREE.Mesh(treadGeo, tireMat));
-    if (d.wheel === 'whitewall') {
-      spin.add(new THREE.Mesh(wallGeo, wallMat));
-      spin.add(new THREE.Mesh(innerGeo, tireMat));
-    }
-    spin.add(new THREE.Mesh(rimGeo, d.wheel === 'alloy' ? rimMat : mat(0x3c3a42)));
-    spin.add(new THREE.Mesh(hubGeo, hubMat));
-    spin.add(new THREE.Mesh(capGeo, d.wheel === 'alloy' ? rimMat : mat(0x4a4752)));
+    spin.add(new THREE.Mesh(wheelGeo, wheelMat));
     pivot.add(spin);
     root.add(pivot);
     wheelPivots.push(pivot);

@@ -8,6 +8,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
  * repeats correctly on every building size; roofs get a plain texel.
  * With `'keep'` each part keeps its own UVs (texture atlases).
  */
+let unitBox: THREE.BufferGeometry | null = null;
+
 export class Merger {
   private parts: THREE.BufferGeometry[] = [];
   private col = new THREE.Color();
@@ -25,10 +27,36 @@ export class Merger {
     let g = geo.index ? geo.toNonIndexed() : geo.clone();
     if (matrix) g.applyMatrix4(matrix);
     if (!g.getAttribute('normal')) g.computeVertexNormals();
+    this.push(g, color);
+    if (g !== geo) geo.dispose();
+  }
+
+  /**
+   * A w × h × d box, like `add(new BoxGeometry(w, h, d), …)` but much cheaper: a city has
+   * thousands (sills, cornices, fire escapes), and building each as its own BoxGeometry
+   * was a good part of the loading time.
+   */
+  addBox(w: number, h: number, d: number, color: number | THREE.Color, matrix?: THREE.Matrix4) {
+    const u = (unitBox ??= new THREE.BoxGeometry(1, 1, 1).toNonIndexed());
+    const g = new THREE.BufferGeometry();
+    for (const name of ['position', 'normal', 'uv']) g.setAttribute(name, u.getAttribute(name).clone());
+    const m = this.tmpM.makeScale(w, h, d);
+    if (matrix) m.premultiply(matrix);
+    g.applyMatrix4(m);
+    this.push(g, color);
+  }
+  private tmpM = new THREE.Matrix4();
+
+  private push(g: THREE.BufferGeometry, color: number | THREE.Color) {
     const n = g.getAttribute('position').count;
     this.col.set(color);
     const c = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) c.set([this.col.r, this.col.g, this.col.b], i * 3);
+    const { r, g: gg, b } = this.col;
+    for (let i = 0; i < n * 3; i += 3) {
+      c[i] = r;
+      c[i + 1] = gg;
+      c[i + 2] = b;
+    }
     g.setAttribute('color', new THREE.BufferAttribute(c, 3));
     if (this.uvMode === 'facade') this.facadeUVs(g);
     else if (this.uvMode === 'none') g.deleteAttribute('uv');
@@ -37,7 +65,6 @@ export class Merger {
       if (!['position', 'normal', 'color', 'uv'].includes(name)) g.deleteAttribute(name);
     }
     this.parts.push(g);
-    if (g !== geo) geo.dispose();
   }
 
   box(w: number, h: number, d: number, x: number, y: number, z: number, color: number | THREE.Color, rotY = 0) {
@@ -46,7 +73,7 @@ export class Merger {
       new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY),
       new THREE.Vector3(1, 1, 1),
     );
-    this.add(new THREE.BoxGeometry(w, h, d), color, m);
+    this.addBox(w, h, d, color, m);
   }
 
   private facadeUVs(g: THREE.BufferGeometry) {

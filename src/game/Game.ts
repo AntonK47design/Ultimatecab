@@ -211,6 +211,7 @@ export class Game {
 
     this.cam = new FollowCamera(window.innerWidth / window.innerHeight, this.world);
     this.applyQuality();
+    this.prewarm();
     this.touch = new TouchControls(this.input);
     this.hud = new Hud(() => this.togglePause());
     this.minimap = new Minimap(this.hud.root);
@@ -392,6 +393,7 @@ export class Game {
       this.teardownDistrict();
       this.buildDistrict(to);
       this.applyQuality();
+      this.prewarm();
       this.platform.message('in_game_loading_stopped');
       const entry = this.city!.portals.find((p) => p.to === from)!;
       const o = entry.out;
@@ -464,6 +466,7 @@ export class Game {
       this.teardownDistrict();
       this.buildDistrict(d);
       this.applyQuality();
+      this.prewarm();
       this.platform.message('in_game_loading_stopped');
       this.toMenu();
     }, 60);
@@ -762,6 +765,16 @@ export class Game {
 
   private maxPixelRatio() {
     return Math.min(gameConfig.maxPixelRatio, qualityPixelRatio[settings.quality]);
+  }
+
+  /**
+   * Compiles the shaders of everything in the scene now (in parallel where the browser can),
+   * including what is not on screen yet, like the near detail level of cars or a hidden passenger:
+   * otherwise each compiles the first time it comes into view and the game stutters.
+   */
+  private prewarm() {
+    this.lighting.update(0, this.taxi.position, this.taxi.forward);
+    this.renderer.compileAsync(this.scene, this.cam.camera).catch(() => undefined);
   }
 
   private applyQuality() {

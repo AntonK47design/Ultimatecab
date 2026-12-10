@@ -150,7 +150,7 @@ export class City {
       m,
       new THREE.Matrix4().compose(new THREE.Vector3(0, height + 0.01, -hl + 0.2), new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.atan2(height, length), 0, 0)), new THREE.Vector3(1, 1, 1)),
     );
-    this.staticM.add(new THREE.BoxGeometry(width, 0.05, 0.4), palette.accent, lip);
+    this.staticM.addBox(width, 0.05, 0.4, palette.accent, lip);
     const body = this.staticBody(x, y0, z, rotY);
     const flat = new Float32Array(pts.flatMap((p) => [p.x, p.y, p.z]));
     const c = this.world.createCollider(RAPIER.ColliderDesc.convexHull(flat)!.setCollisionGroups(GROUP_STATIC).setFriction(0.7), body);
@@ -532,7 +532,7 @@ export class City {
   /** Rotated piece for the static layer: size, centre, yaw then pitch/roll. */
   private piece(w: number, h: number, d: number, x: number, y: number, z: number, color: number, yaw = 0, pitch = 0, roll = 0) {
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, roll, 'YXZ'));
-    this.staticM.add(new THREE.BoxGeometry(w, h, d), color, new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1)));
+    this.staticM.addBox(w, h, d, color, new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1)));
   }
 
   private container(x: number, y: number, z: number, rotY: number) {

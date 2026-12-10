@@ -192,6 +192,7 @@ export class Pedestrians {
     }
     for (const m of [...this.parts.map((p) => p.mesh), this.blobs]) {
       m.frustumCulled = false;
+      m.visible = m.count > 0;
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       scene.add(m);
     }

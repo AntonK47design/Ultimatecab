@@ -148,7 +148,7 @@ export class CityDecor {
   }
 
   private box(f: Face, w: number, h: number, d: number, t: number, y: number, out: number, color: number, tilt = 0) {
-    this.metal.add(new THREE.BoxGeometry(w, h, d), color, this.mat(f, t, y, out, tilt));
+    this.metal.addBox(w, h, d, color, this.mat(f, t, y, out, tilt));
   }
 
   // ---------------------------------------------------------------- facades
@@ -219,7 +219,7 @@ export class CityDecor {
 
   /** Rotated-box helper with an extra yaw (e.g. to slant a part outwards with `tilt`). */
   private boxYaw(f: Face, w: number, h: number, d: number, t: number, y: number, out: number, color: number, tilt: number, yaw: number) {
-    this.metal.add(new THREE.BoxGeometry(w, h, d), color, this.mat(f, t, y, out, tilt, yaw));
+    this.metal.addBox(w, h, d, color, this.mat(f, t, y, out, tilt, yaw));
   }
 
   /**
@@ -238,12 +238,12 @@ export class CityDecor {
       const t = f.t0 + w * (k + 0.5);
       const col = ROW_COLORS[Math.floor(this.rand() * ROW_COLORS.length)];
       const dark = new THREE.Color(col).multiplyScalar(0.55).getHex();
-      if (this.facadeM) this.facadeM.add(new THREE.BoxGeometry(w - 0.1, f.h - 0.2, 0.12), col, this.mat(f, t, f.y0 + (f.h - 0.2) / 2, 0.06));
+      if (this.facadeM) this.facadeM.addBox(w - 0.1, f.h - 0.2, 0.12, col, this.mat(f, t, f.y0 + (f.h - 0.2) / 2, 0.06));
       // bay window over two floors
       if (this.facadeM && f.h > 10 && this.rand() < 0.4) {
         const bt = Math.floor(t / 3.2) * 3.2 + 1.6;
         if (Math.abs(bt - t) < w / 2 - 1.4) {
-          this.facadeM.add(new THREE.BoxGeometry(2.8, 7.2, 0.8), new THREE.Color(col).multiplyScalar(1.1), this.mat(f, bt, 3.6 + 3.6, 0.45));
+          this.facadeM.addBox(2.8, 7.2, 0.8, new THREE.Color(col).multiplyScalar(1.1), this.mat(f, bt, 3.6 + 3.6, 0.45));
           this.box(f, 3, 0.25, 0.95, bt, 3.6 * 3 + 0.1, 0.5, dark);
         }
       }
@@ -277,7 +277,7 @@ export class CityDecor {
       this.collider(f.n[0] !== 0 ? run : 1.8, H, f.n[0] !== 0 ? 1.8 : run, p.x, p.y, p.z, 0);
       this.box(f, 1.6, 2.9, 0.06, td, f.y0 + H + 1.45, 0.03, 0xe9dcc6);
       this.box(f, 1.1, 2.4, 0.1, td, f.y0 + H + 1.2, 0.07, DOOR_COLORS[Math.floor(this.rand() * DOOR_COLORS.length)]);
-      if (this.glow) this.glow.add(new THREE.BoxGeometry(0.22, 0.32, 0.22), 0xffd98a, this.mat(f, td + s * 1, f.y0 + H + 2.2, 0.25));
+      if (this.glow) this.glow.addBox(0.22, 0.32, 0.22, 0xffd98a, this.mat(f, td + s * 1, f.y0 + H + 2.2, 0.25));
     }
   }
 
@@ -296,7 +296,7 @@ export class CityDecor {
         for (const y of [0.6, 1.8, 3]) this.box(f, 0.3, 0.5, 0.18, t + e * (W / 2 + 0.14), f.y0 + y, 0.08, 0x1d1d1d);
       }
       this.box(f, 0.9, 0.2, 0.5, t, f.y0 + H + 0.55, 0.25, 0x3c4248);
-      if (this.glow) this.glow.add(new THREE.BoxGeometry(0.7, 0.06, 0.36), 0xffa53d, this.mat(f, t, f.y0 + H + 0.42, 0.25));
+      if (this.glow) this.glow.addBox(0.7, 0.06, 0.36, 0xffa53d, this.mat(f, t, f.y0 + H + 0.42, 0.25));
     }
   }
 
@@ -315,7 +315,7 @@ export class CityDecor {
       const s = this.tSign(f);
       const t = mid + (this.rand() - 0.5) * (len - 8);
       this.box(f, 6, 0.3, 2.4, t, f.y0 + 4.2, 1.2, 0xb08a3e);
-      if (this.glow) this.glow.add(new THREE.BoxGeometry(5.6, 0.05, 2), 0xfff1d0, this.mat(f, t, f.y0 + 4.03, 1.2));
+      if (this.glow) this.glow.addBox(5.6, 0.05, 2, 0xfff1d0, this.mat(f, t, f.y0 + 4.03, 1.2));
       this.metal.add(new THREE.CylinderGeometry(1.1, 1.1, 2.8, 10), 0x2a3440, this.mat(f, t, f.y0 + 1.4, 0.4));
       const flags = [0x1f3a8a, 0xc8453a, 0x1d6b4f, 0xd9b25a, 0x6a2a6a];
       for (const e of [-1, 1]) {
@@ -347,7 +347,7 @@ export class CityDecor {
       // cinema marquee: a deep box over the sidewalk with a screen on its front, bulbs along the edges
       this.box(f, w + 0.4, 2.6, 2.4, t, f.y0 + 4.9, 1.2, 0x2b2733);
       this.screen(f, t, f.y0 + 4.9, w, 2.2, 0, this.rand(), 2.42);
-      if (this.glow) for (let k = 0; k <= 12; k++) this.glow.add(new THREE.BoxGeometry(0.16, 0.16, 0.16), 0xffe6a8, this.mat(f, t - w / 2 + (k * w) / 12, f.y0 + 6.3, 2.45));
+      if (this.glow) for (let k = 0; k <= 12; k++) this.glow.addBox(0.16, 0.16, 0.16, 0xffe6a8, this.mat(f, t - w / 2 + (k * w) / 12, f.y0 + 6.3, 2.45));
       return true;
     }
     if (this.theme === 'harbor') {
