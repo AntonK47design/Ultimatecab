@@ -143,13 +143,11 @@ export class Traffic {
     pc.len = P - 2 * M;
     pc.turn = false;
     pc.pts = null;
-    // a bend swings the whole road sideways, a median swings each lane out to its right
+    // a median swings each lane out to its right, round the island
     const road = d[0] !== 0 ? 'x' : 'z';
     const k = road === 'x' ? j : i;
     const seg = road === 'x' ? Math.min(i, i + d[0]) : Math.min(j, j + d[1]);
-    const bend = this.roads?.bendOn(road, k, seg);
-    const median = this.roads?.hasMedian(road, k, seg);
-    if (!bend && !median) return;
+    if (!this.roads?.hasMedian(road, k, seg)) return;
     const ru = right(car.dir, v2());
     const pts: THREE.Vector2[] = [];
     const n = 24;
@@ -157,12 +155,7 @@ export class Traffic {
       const f = q / n;
       const t = d[0] + d[1] > 0 ? f : 1 - f; // section t runs with +x / +z
       const p = new THREE.Vector2().lerpVectors(pc.p0, pc.p1, f);
-      if (bend) {
-        const o = bend.amp * bump(t);
-        if (road === 'x') p.y += o;
-        else p.x += o;
-      }
-      if (median) p.addScaledVector(ru, bendConfig.medianSwing * bump(t));
+      p.addScaledVector(ru, bendConfig.medianSwing * bump(t));
       pts.push(p);
     }
     pc.pts = pts;

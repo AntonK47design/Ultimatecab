@@ -206,20 +206,6 @@ export class Pedestrians {
     const [cx, cz] = CORNERS[k];
     const [ex, ez] = EDGES[k];
     out.set(blockCenter(p.block[0]) + cx + ex * f, cityConfig.sidewalkHeight, blockCenter(p.block[1]) + cz + ez * f);
-    if (this.roads) {
-      // follow the curb where a bend moved it (side n, e, s, w for edges 0..3)
-      const lx = cx + ex * f;
-      const lz = cz + ez * f;
-      const side = (['n', 'e', 's', 'w'] as const)[k];
-      const fr = k === 0 || k === 2 ? (lx + B / 2) / B : (lz + B / 2) / B;
-      const e = this.roads.edgeOffset(p.block[0], p.block[1], side, fr);
-      if (e !== 0) {
-        if (k === 0) out.z -= e;
-        else if (k === 1) out.x += e;
-        else if (k === 2) out.z += e;
-        else out.x -= e;
-      }
-    }
     return [ex * p.dir, ez * p.dir] as [number, number];
   }
 

@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { cityConfig as cfg } from '../config/city';
 import { minimapConfig as M } from '../config/minimap';
 import type { City } from '../world/City';
-import { harborQuay } from '../world/DistrictDress';
 import { bendConfig, bump, overpassConfig, roundaboutConfig, type RoadSeg } from '../world/RoadFeatures';
 
 type Marker = { pos: THREE.Vector3; kind: 'passenger' | 'destination' };
@@ -60,7 +59,7 @@ export class Minimap {
     if (city.district.theme === 'harbor') {
       // the harbour opens to the water past the southern quay
       g.fillStyle = COLORS.water;
-      g.fillRect(0, px(city.half + 2 + harborQuay), size, size);
+      g.fillRect(0, px(city.half + 4.5), size, size);
     }
     // roads: the whole grid area, blocks are painted on top
     g.fillStyle = COLORS.road;
@@ -85,7 +84,7 @@ export class Minimap {
         g.fill();
       }
     }
-    // bends: blocks grow / give way, the road swings; medians: an island in the middle
+    // medians: an island in the middle of the road
     const sectionPts = (sg: RoadSeg, lat: (t: number) => number, n = 18) => {
       const out: [number, number][] = [];
       for (let k = 0; k <= n; k++) {
@@ -96,19 +95,6 @@ export class Minimap {
       }
       return out;
     };
-    for (const b of city.roads.bends) {
-      g.fillStyle = COLORS.block;
-      g.beginPath();
-      // the whole swung strip in block colour first (covers the bulge), then the road over it
-      for (const [x, z] of sectionPts(b, (t) => -cfg.roadWidth / 2 - 1 + Math.min(0, b.amp) * bump(t))) g.lineTo(px(x), px(z));
-      for (const [x, z] of sectionPts(b, (t) => cfg.roadWidth / 2 + 1 + Math.max(0, b.amp) * bump(t)).reverse()) g.lineTo(px(x), px(z));
-      g.fill();
-      g.fillStyle = COLORS.road;
-      g.beginPath();
-      for (const [x, z] of sectionPts(b, (t) => -cfg.roadWidth / 2 + b.amp * bump(t))) g.lineTo(px(x), px(z));
-      for (const [x, z] of sectionPts(b, (t) => cfg.roadWidth / 2 + b.amp * bump(t)).reverse()) g.lineTo(px(x), px(z));
-      g.fill();
-    }
     for (const m of city.roads.medians) {
       const w = (t: number) => Math.max(0, bendConfig.medianSwing * bump(t) - bendConfig.medianGap);
       g.fillStyle = COLORS.park;

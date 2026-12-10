@@ -6,8 +6,7 @@ import { rng } from './Merger';
 /**
  * Road features that sit on the grid without changing it: roundabouts in place of a crossing,
  * rounded block corners, overpasses (one road climbs over a crossing, the other passes underneath),
- * bends (a road section swings sideways: the block on one side gives way, the other's sidewalk
- * follows) and medians (an island with trees, both directions swing round it). Placed by hand per district (config/districts.ts); this module turns the
+ * and medians (an island with trees, both directions swing round it). Placed by hand per district (config/districts.ts); this module turns the
  * config into a lookup for the city, the traffic and the minimap, and checks the placement rules.
  */
 export const roundaboutConfig = {
@@ -42,10 +41,8 @@ export const overpassConfig = {
   parapet: 0.9,
 };
 
-/** Bends and medians: smooth bump profiles over the road section between two crossings. */
+/** Medians: a smooth bump profile over the road section between two crossings. */
 export const bendConfig = {
-  /** largest sideways swing into a block (m): sidewalk 3.2 + buildings set back */
-  maxBite: 6,
   /** median: how far each lane swings out round the island (m) */
   medianSwing: 2.2,
   /** median island half width = swing − this */
@@ -58,10 +55,6 @@ export interface RoadSeg {
   road: Axis;
   k: number;
   seg: number;
-}
-/** A bend: the section's centre line swings by `amp` (m, + = towards +z / +x) in the middle. */
-export interface Bend extends RoadSeg {
-  amp: number;
 }
 /** 0 at both ends, 1 in the middle, flat at the ends (joins the crossings smoothly). */
 export const bump = (t: number) => (t <= 0 || t >= 1 ? 0 : (1 - Math.cos(2 * Math.PI * t)) / 2);
@@ -95,12 +88,10 @@ export class RoadLayout {
   private rounded = new Set<string>();
   readonly roundabouts: [number, number][];
   readonly overpasses: Overpass[];
-  readonly bends: Bend[];
   readonly medians: RoadSeg[];
 
   constructor(readonly district: District) {
     this.overpasses = district.overpasses.map((o) => ({ ...o, x: roadCoord(o.node[0]), z: roadCoord(o.node[1]) }));
-    this.bends = district.bends;
     this.medians = district.medians;
     this.roundabouts = district.roundabouts.filter(([i, j]) => i > 0 && j > 0 && i < N && j < N);
     for (const [i, j] of this.roundabouts) {
@@ -125,11 +116,6 @@ export class RoadLayout {
     return this.overpasses.find((o) => o.node[0] === i && o.node[1] === j)?.axis ?? null;
   }
 
-  /** The bend on this road section, if any. */
-  bendOn(road: Axis, k: number, seg: number) {
-    return this.bends.find((b) => b.road === road && b.k === k && b.seg === seg);
-  }
-
   hasMedian(road: Axis, k: number, seg: number) {
     return this.medians.some((m) => m.road === road && m.k === k && m.seg === seg);
   }
@@ -141,33 +127,6 @@ export class RoadLayout {
     const along = sg.road === 'x' ? x : z;
     const lat = sg.road === 'x' ? z - c : x - c;
     return { t: (along - a0) / cfg.blockSize, lat };
-  }
-
-  /** Is (x, z) on the roadway of a bend section (where a block used to be, too)? Keeps sidewalk props off it. */
-  inRoad(x: number, z: number, margin = 0.6) {
-    for (const b of this.bends) {
-      const { t, lat } = RoadLayout.local(b, x, z);
-      if (t < 0 || t > 1) continue;
-      if (Math.abs(lat - b.amp * bump(t)) < M + margin) return true;
-    }
-    return false;
-  }
-
-  /**
-   * How far the curb on side `side` of block (i, j) moves outwards at fraction f along it
-   * (f runs with +x on the n/s sides and +z on the w/e sides): + the sidewalk grows into the road,
-   * − the road bites into the block.
-   */
-  edgeOffset(i: number, j: number, side: 'n' | 'e' | 's' | 'w', f: number) {
-    const [road, k, seg, sign]: [Axis, number, number, number] =
-      side === 'n' ? ['x', j, i, -1] : side === 's' ? ['x', j + 1, i, 1] : side === 'w' ? ['z', i, j, -1] : ['z', i + 1, j, 1];
-    const b = this.bendOn(road, k, seg);
-    return b ? sign * b.amp * bump(f) : 0;
-  }
-
-  /** Does block (i, j) have a bent side? */
-  blockBent(i: number, j: number) {
-    return !!(this.bendOn('x', j, i) || this.bendOn('x', j + 1, i) || this.bendOn('z', i, j) || this.bendOn('z', i + 1, j));
   }
 
   /**
@@ -199,7 +158,7 @@ export class RoadLayout {
    * Park blocks keep square corners (their paved rim is drawn as straight strips).
    */
   blockCorners(i: number, j: number): [number, number, number, number] {
-    const isPark = this.district.parkBlocks.some(([a, b]) => a === i && b === j) || this.blockBent(i, j);
+    const isPark = this.district.parkBlocks.some(([a, b]) => a === i && b === j);
     const r = (ni: number, nj: number) => (!isPark && this.rounded.has(key(ni, nj)) ? roundaboutConfig.cornerRadius : 0);
     return [r(i, j), r(i + 1, j), r(i + 1, j + 1), r(i, j + 1)];
   }
@@ -234,12 +193,9 @@ export function checkLayout(d: District): string[] {
     }
     for (const [bi, bj] of [[i - 1, j - 1], [i, j - 1], [i - 1, j], [i, j]]) opBlocks.add(key(bi, bj));
   });
-  const special = [...d.parkBlocks, ...d.plazaBlocks, ...d.constructionBlocks, ...d.yardBlocks, d.landmarkBlock];
-  const isSpecial = (i: number, j: number) => special.some(([a, b]) => a === i && b === j) || ((i === ci || i === ci - 1) && (j === cj || j === cj - 1));
   const used = new Set<string>();
-  const sections = [...d.bends.map((b) => ({ ...b, kind: 'bend' })), ...d.medians.map((m) => ({ ...m, amp: 0, kind: 'median' }))];
-  for (const sg of sections) {
-    const name = `${sg.kind} ${sg.road}${sg.k}/${sg.seg}`;
+  for (const sg of d.medians) {
+    const name = `median ${sg.road}${sg.k}/${sg.seg}`;
     const id = `${sg.road},${sg.k},${sg.seg}`;
     if (used.has(id)) out.push(`${name} is used twice`);
     used.add(id);
@@ -253,17 +209,6 @@ export function checkLayout(d: District): string[] {
     }
     if (sg.k === ci && (sg.seg === ci - 1 || sg.seg === ci)) out.push(`${name} is at the centre crossing`);
     if (sg.road === 'z' && sg.k === d.elevatedAvenue) out.push(`${name} is under the elevated train`);
-    if (sg.kind !== 'bend') continue;
-    // blocks either side: (−lateral, +lateral)
-    const [bm, bp]: [number, number][] = sg.road === 'x' ? [[sg.seg, sg.k - 1], [sg.seg, sg.k]] : [[sg.k - 1, sg.seg], [sg.k, sg.seg]];
-    const inGrid = ([i, j]: [number, number]) => i >= 0 && j >= 0 && i < N && j < N;
-    // the block the road swings into gives way (must be a plain lot); the other's sidewalk follows
-    const into = sg.amp > 0 ? bp : bm;
-    const away = sg.amp > 0 ? bm : bp;
-    if (Math.abs(sg.amp) > bendConfig.maxBite && inGrid(into)) out.push(`${name} swings more than ${bendConfig.maxBite} m into a block`);
-    if (inGrid(into) && isSpecial(...into)) out.push(`${name} swings into a park, plaza, site, yard, landmark or the centre`);
-    if (!inGrid(into) && !(d.theme === 'harbor' && sg.road === 'x' && sg.k === N && sg.amp > 0)) out.push(`${name} swings out of the city (only the harbour quay has room)`);
-    if (!inGrid(away) && !inGrid(into)) out.push(`${name} has no block`);
   }
   const h = N / 2;
   for (const [qi, qj] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
