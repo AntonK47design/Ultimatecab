@@ -280,6 +280,12 @@ export class Game {
       this.state = 'playing';
       this.hud.show(true);
       this.touch.setEnabled(true);
+    } else if (this.scores.list.length === 0) {
+      // very first start: straight into a 1-minute round, the menu comes after it
+      this.toMenu();
+      settings.roundMinutes = 1;
+      this.screens.hide();
+      this.startRound();
     } else this.toMenu();
   }
 
