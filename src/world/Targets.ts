@@ -4,7 +4,8 @@ import { gameConfig } from '../config/game';
 
 /**
  * Draw order: the city first, then the arrow, then the cars. The arrow writes no depth, so a car
- * behind it simply paints over it – the arrow never hides the traffic ahead.
+ * behind it simply paints over it – the arrow never hides the traffic ahead. Arrow and cars are
+ * both in the transparent pass (the cars at full opacity), where this order holds.
  */
 export const ARROW_RENDER_ORDER = 2;
 export const CARS_RENDER_ORDER = 3;
@@ -19,6 +20,8 @@ export class TargetArrow {
   private mat: THREE.MeshLambertMaterial;
   private yaw = 0;
   private t = 0;
+  private toCar = new THREE.Vector3();
+  private toArrow = new THREE.Vector3();
 
   constructor(scene: THREE.Scene) {
     const shape = new THREE.Shape();
@@ -33,7 +36,13 @@ export class TargetArrow {
     const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.34, bevelEnabled: false });
     geo.translate(0, 0, -0.17);
     geo.rotateX(-Math.PI / 2); // lay flat, tip towards −Z
-    this.mat = new THREE.MeshLambertMaterial({ color: palette.accent, emissive: 0x401020, flatShading: true, depthWrite: false });
+    this.mat = new THREE.MeshLambertMaterial({
+      color: palette.accent,
+      emissive: 0x401020,
+      flatShading: true,
+      depthWrite: false,
+      transparent: true,
+    });
     const mesh = new THREE.Mesh(geo, this.mat);
     mesh.renderOrder = ARROW_RENDER_ORDER;
     mesh.scale.setScalar(0.9);
@@ -53,7 +62,7 @@ export class TargetArrow {
     }
   }
 
-  update(dt: number, taxiPos: THREE.Vector3, target: THREE.Vector3 | null) {
+  update(dt: number, taxiPos: THREE.Vector3, target: THREE.Vector3 | null, camera?: THREE.Camera, cars?: Iterable<{ x: number; z: number }>) {
     this.t += dt;
     if (!target) return;
     const want = Math.atan2(-(target.x - taxiPos.x), -(target.z - taxiPos.z));
@@ -62,6 +71,30 @@ export class TargetArrow {
     this.root.position.set(taxiPos.x, taxiPos.y + gameConfig.arrowHeight + Math.sin(this.t * 3) * 0.1, taxiPos.z);
     // tip raised so the flat top faces the chase camera instead of being seen edge-on
     this.root.rotation.set(0.5, this.yaw, 0);
+
+    const behind = camera && cars ? this.carBehind(camera, cars) : false;
+    const opacity = behind ? gameConfig.arrowFadeOpacity : 1;
+    const step = (dt / gameConfig.arrowFadeTime) * (1 - gameConfig.arrowFadeOpacity);
+    this.mat.opacity += Math.max(-step, Math.min(step, opacity - this.mat.opacity));
+  }
+
+  /** Is any car on screen in the arrow's area (further away than the arrow)? */
+  private carBehind(camera: THREE.Camera, cars: Iterable<{ x: number; z: number }>) {
+    const cam = camera.position;
+    const dir = this.toArrow.copy(this.root.position).sub(cam);
+    const distA = dir.length();
+    dir.divideScalar(distA);
+    // arrow ~1 m across, a car ~2.5 m: compare the angle between them with their angular sizes
+    const arrowR = 1.1 / distA;
+    for (const c of cars) {
+      const v = this.toCar.set(c.x - cam.x, 0.8 - cam.y, c.z - cam.z);
+      const d = v.length();
+      if (d < distA || d > 140) continue;
+      const cos = v.dot(dir) / d;
+      if (cos < 0.9) continue;
+      if (Math.acos(Math.min(1, cos)) < arrowR + 1.4 / d) return true;
+    }
+    return false;
   }
 }
 

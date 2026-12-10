@@ -914,7 +914,7 @@ export class Game {
       return;
     }
     this.arrow.setMode(target.kind);
-    this.arrow.update(dt, this.taxi.renderPos, target.pos);
+    this.arrow.update(dt, this.taxi.renderPos, target.pos, this.cam.camera, this.arrowCars());
     const d = Math.hypot(target.pos.x - this.taxi.renderPos.x, target.pos.z - this.taxi.renderPos.z);
     const at = this.taxi.renderPos.clone();
     at.y += 3.1;
@@ -1237,6 +1237,22 @@ export class Game {
       this.pixelRatio = Math.min(max, this.pixelRatio + 0.25);
       this.renderer.setPixelRatio(this.pixelRatio);
       this.fastTime = 0;
+    }
+  }
+
+  /** Car positions for the arrow's see-through check: traffic and parked cars. */
+  private *arrowCars(): Generator<{ x: number; z: number }> {
+    const p = { x: 0, z: 0 };
+    for (const c of this.traffic?.cars ?? []) {
+      p.x = c.pos.x;
+      p.z = c.pos.y;
+      yield p;
+    }
+    for (const c of this.city?.cars.cars ?? []) {
+      const t = c.body.translation();
+      p.x = t.x;
+      p.z = t.z;
+      yield p;
     }
   }
 }

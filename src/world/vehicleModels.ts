@@ -204,7 +204,8 @@ export class VehicleMeshes {
     dynamic: boolean,
   ) {
     for (const v of models) {
-      const mesh = new THREE.InstancedMesh(v.geometry(), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), capacity);
+      // transparent pass at full opacity: drawn after the direction arrow (see Targets)
+      const mesh = new THREE.InstancedMesh(v.geometry(), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, transparent: true }), capacity);
       mesh.count = 0;
       mesh.renderOrder = CARS_RENDER_ORDER; // over the direction arrow
       mesh.frustumCulled = false;
