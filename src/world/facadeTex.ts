@@ -239,3 +239,158 @@ export function facadeMaterial() {
   m.customProgramCacheKey = () => 'facadeAtlas';
   return m;
 }
+
+// ------------------------------------------------------------------ glass towers
+
+/**
+ * Curtain wall atlas, 4 × 2 cells like the window atlas. Alpha is a mask (not transparency):
+ * 1 = clear glass that mirrors the sky, 0.75 = glass with something behind it,
+ * 0.5 = metal (mullions, spandrel panels). It never reaches the screen's alpha.
+ */
+function glassCell(g: CanvasRenderingContext2D, ox: number, oy: number, kind: number, lobby: boolean, rnd: () => number) {
+  const metal = 'rgba(92,104,120,0.5)';
+  g.clearRect(ox, oy, CELL, CELL);
+  g.fillStyle = metal;
+  g.fillRect(ox, oy, CELL, CELL);
+  const x0 = ox + 4;
+  const x1 = ox + CELL - 4;
+  const y0 = oy + (lobby ? 14 : 4);
+  const y1 = oy + (lobby ? CELL - 6 : 100);
+  const w = x1 - x0;
+  const h = y1 - y0;
+  // the pane: dark blue-grey, reflections are added in the shader
+  const l = g.createLinearGradient(0, y0, 0, y1);
+  l.addColorStop(0, 'rgba(96,116,142,1)');
+  l.addColorStop(1, 'rgba(52,66,88,1)');
+  g.fillStyle = l;
+  g.fillRect(x0, y0, w, h);
+  if (lobby) {
+    // lobby: warm light inside, a revolving door, tall panes
+    g.fillStyle = 'rgba(214,204,182,0.75)';
+    g.fillRect(x0, y0 + h * 0.3, w, h * 0.7);
+    g.fillStyle = 'rgba(60,62,70,0.75)';
+    g.fillRect(ox + 44, y1 - 56, 40, 56);
+    g.fillStyle = 'rgba(150,170,190,0.75)';
+    g.fillRect(ox + 48, y1 - 52, 14, 52);
+    g.fillRect(ox + 66, y1 - 52, 14, 52);
+    g.fillStyle = metal;
+    for (const x of [x0 + w / 3, x0 + (2 * w) / 3]) g.fillRect(x - 2, y0, 4, h);
+    g.fillRect(x0, y0, w, 5);
+    return;
+  }
+  if (kind === 1) {
+    // office with the lights on: ceiling strip, desks and screens
+    g.fillStyle = 'rgba(244,238,214,0.75)';
+    g.fillRect(x0, y0, w, h);
+    g.fillStyle = 'rgba(255,255,240,0.75)';
+    g.fillRect(x0 + 10, y0 + 6, w - 20, 5);
+    g.fillStyle = 'rgba(90,96,110,0.75)';
+    for (let x = x0 + 8; x < x1 - 20; x += 30 + rnd() * 8) {
+      g.fillRect(x, y1 - 26, 24, 4);
+      g.fillRect(x + 6, y1 - 38, 10, 10);
+    }
+  } else if (kind === 2) {
+    // blinds down most of the way
+    const bh = h * (0.5 + rnd() * 0.35);
+    g.fillStyle = 'rgba(214,218,222,0.75)';
+    g.fillRect(x0, y0, w, bh);
+    g.fillStyle = 'rgba(160,166,174,0.75)';
+    for (let y = y0 + 3; y < y0 + bh; y += 4) g.fillRect(x0, y, w, 1);
+  } else if (kind === 3) {
+    // a darker tint
+    g.fillStyle = 'rgba(40,52,70,1)';
+    g.fillRect(x0, y0, w, h);
+  }
+  // mullions: one vertical in the middle, the transom near the top
+  g.fillStyle = metal;
+  g.fillRect(ox + CELL / 2 - 2, y0, 4, h);
+  g.fillRect(x0, y0 + 16, w, 3);
+}
+
+let glassAtlasTex: THREE.CanvasTexture | null = null;
+function glassAtlas() {
+  if (glassAtlasTex) return glassAtlasTex;
+  const c = document.createElement('canvas');
+  c.width = CELL * 4;
+  c.height = CELL * 2;
+  const g = c.getContext('2d')!;
+  let s = 11;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let k = 0; k < 4; k++) {
+    glassCell(g, k * CELL, 0, k, false, rnd);
+    glassCell(g, k * CELL, CELL, k, true, rnd);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.premultiplyAlpha = false;
+  t.anisotropy = 8;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  glassAtlasTex = t;
+  return t;
+}
+
+/**
+ * Glass towers: the curtain wall atlas (varied per bay, a lobby on the ground floor) and a
+ * view-dependent mirror of the sky above and the street below, strongest at grazing angles,
+ * so the reflections move as the camera drives past. No environment map needed.
+ */
+export function glassMaterial(skyTop: number, skyBottom: number) {
+  const m = new THREE.MeshPhongMaterial({ vertexColors: true, map: glassAtlas(), specular: 0x9aaabb, shininess: 80 });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uShade = { value: new THREE.Vector2(cfg.wallShade * 0.7, cfg.wallShadeHeight) };
+    sh.uniforms.uSkyTop = { value: new THREE.Color(skyTop) };
+    sh.uniforms.uSkyLow = { value: new THREE.Color(skyBottom) };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vShadeY;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvShadeY = (modelMatrix * vec4(transformed, 1.0)).y;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vShadeY;\nuniform vec2 uShade;\nuniform vec3 uSkyTop;\nuniform vec3 uSkyLow;\nfloat glassMask = 0.0;\nfloat cellHash = 0.0;')
+      .replace(
+        '#include <map_fragment>',
+        `#ifdef USE_MAP
+        vec2 cell = floor(vMapUv);
+        vec2 fc = fract(vMapUv);
+        cellHash = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+        vec2 auv;
+        if (cell.y < -0.5) auv = vec2(0.004, 0.52); // roofs: metal
+        else if (cell.y < 0.5) auv = vec2((fc.x + floor(cellHash * 4.0)) * 0.25, fc.y * 0.5);
+        else {
+          float k = cellHash < 0.62 ? 0.0 : cellHash < 0.72 ? 1.0 : cellHash < 0.86 ? 2.0 : 3.0;
+          auv = vec2((fc.x + k) * 0.25, 0.5 + fc.y * 0.5);
+        }
+        vec2 sc = vec2(0.25, 0.5);
+        vec4 tx = textureGrad(map, auv, dFdx(vMapUv) * sc, dFdy(vMapUv) * sc);
+        diffuseColor.rgb *= tx.rgb;
+        glassMask = clamp((tx.a - 0.5) * 2.0, 0.0, 1.0);
+        #endif`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        float shadeK = smoothstep(0.0, uShade.y, vShadeY);
+        diffuseColor.rgb *= mix(1.0 - uShade.x, 1.0, shadeK * shadeK);`,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `{
+          vec3 V = normalize(vViewPosition);
+          vec3 R = inverseTransformDirection(reflect(V, normal), viewMatrix);
+          float up = R.y;
+          vec3 horizon = mix(uSkyTop, uSkyLow, 0.35);
+          vec3 sky = mix(horizon, uSkyTop * 0.92, smoothstep(0.0, 0.5, up));
+          // below the horizon: the street and the buildings opposite, darker
+          vec3 env = up > 0.0 ? sky : mix(horizon * 0.6, vec3(0.16, 0.17, 0.2), smoothstep(0.0, -0.35, up));
+          // the glass is tinted (building colour), and neighbouring towers break up the mirror
+          env = mix(env, env * vColor.rgb * 1.5, 0.6);
+          env *= 0.8 + 0.32 * cellHash;
+          float fres = 0.35 + 0.6 * pow(1.0 - clamp(dot(-V, normal), 0.0, 1.0), 3.0);
+          float k = glassMask * (glassMask > 0.9 ? fres : fres * 0.35);
+          outgoingLight = mix(outgoingLight, env, k);
+        }
+        #include <opaque_fragment>`,
+      );
+  };
+  m.customProgramCacheKey = () => 'glassTower';
+  return m;
+}

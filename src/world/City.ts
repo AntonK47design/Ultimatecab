@@ -1,11 +1,10 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { addGroundShade } from './Lighting';
 import { rules } from '../config/rules';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import { cityConfig as cfg, cityPitch as P } from '../config/city';
 import { palette } from '../config/palette';
-import { facadeMaterial } from './facadeTex';
+import { facadeMaterial, glassMaterial } from './facadeTex';
 import { Merger, rng } from './Merger';
 import { ParkedCars } from './ParkedCars';
 import { CityDecor } from './CityDecor';
@@ -333,9 +332,7 @@ export class City {
     this.decor.build(this.scene); // before the static layer: decor adds its metal parts to it
     this.scene.add(this.staticM.buildChunks(flat));
     this.scene.add(this.buildingM.buildChunks(facadeMaterial()));
-    const glass = new THREE.MeshPhongMaterial({ vertexColors: true, map: glassTexture(), specular: 0x8899aa, shininess: 70 });
-    addGroundShade(glass);
-    this.scene.add(this.glassM.buildChunks(glass));
+    this.scene.add(this.glassM.buildChunks(glassMaterial(palette.skyTop, palette.skyBottom)));
     this.scene.add(this.glowM.buildChunks(new THREE.MeshBasicMaterial({ vertexColors: true })));
     this.cars.finish();
   }
@@ -926,34 +923,4 @@ export class City {
   }
 }
 
-/** Curtain wall cell (3.2 m × 3.6 m): bluish glass with a sky reflection, thin mullions, a spandrel band. */
-function glassTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d')!;
-  const l = g.createLinearGradient(0, 0, 0, 64);
-  l.addColorStop(0, '#e9f3fb');
-  l.addColorStop(0.55, '#9fb9cf');
-  l.addColorStop(1, '#7d96ad');
-  g.fillStyle = l;
-  g.fillRect(0, 0, 64, 64);
-  g.fillStyle = 'rgba(255,255,255,0.35)';
-  g.beginPath();
-  g.moveTo(10, 0);
-  g.lineTo(26, 0);
-  g.lineTo(6, 52);
-  g.lineTo(0, 52);
-  g.fill();
-  g.fillStyle = '#5c6878';
-  g.fillRect(0, 52, 64, 12);
-  g.fillStyle = '#d7dde4';
-  g.fillRect(0, 0, 2, 64);
-  g.fillRect(31, 0, 2, 52);
-  g.fillRect(0, 51, 64, 2);
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.magFilter = THREE.NearestFilter;
-  tex.anisotropy = 4;
-  return tex;
-}
+

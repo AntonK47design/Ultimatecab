@@ -160,7 +160,12 @@ export class CityDecor {
     if (centre) screens = th === 'midtown' ? this.billboards(f, centre) : this.centreScreens(f, centre);
     let usedGround = screens && (th === 'midtown' || th === 'brownstone');
     const rows = th === 'brownstone' && !f.glass && f.h <= 24;
-    if (!f.glass && !rows && !(screens && th === 'midtown')) this.trim(f);
+    if (!(screens && th === 'midtown')) {
+      if (f.glass) {
+        if (!screens) this.fins(f);
+      }
+      else if (!rows) this.trim(f);
+    }
     if (rows) {
       const shops = !!centre || this.rand() < 0.45;
       this.rowhouses(f, !shops && !usedGround);
@@ -195,6 +200,21 @@ export class CityDecor {
     if (top > 4.4) this.box(f, len + 0.3, 0.3, 0.5, mid, 3.5, 0.25, shade);
     for (let y = 7.2; y < top - 1.2; y += 3.6) this.box(f, len, 0.14, 0.16, mid, y, 0.08, light);
     for (const t of [f.t0 + 0.3, f.t1 - 0.3]) this.box(f, 0.6, f.h, 0.22, t, f.y0 + f.h / 2, 0.11, light);
+  }
+
+  /**
+   * Glass towers: slim metal fins on the window grid (every 3.2 m, like the panes) and
+   * darker corner columns, so the curtain wall gets depth and sun stripes.
+   */
+  private fins(f: Face) {
+    const top = f.y0 + f.h;
+    const y = 3.6 + (top - 3.6) / 2; // above the lobby
+    const h = top - 3.6;
+    if (h < 3) return;
+    for (let t = Math.ceil((f.t0 + 1) / 3.2) * 3.2; t < f.t1 - 1; t += 3.2) this.box(f, 0.1, h, 0.32, t, y, 0.16, 0xc3ccd6);
+    for (const t of [f.t0 + 0.35, f.t1 - 0.35]) this.box(f, 0.7, f.h, 0.3, t, f.y0 + f.h / 2, 0.15, 0x4a5563);
+    // canopy line over the lobby
+    this.box(f, f.t1 - f.t0, 0.35, 0.6, (f.t0 + f.t1) / 2, 3.65, 0.3, 0x4a5563);
   }
 
   /** Rotated-box helper with an extra yaw (e.g. to slant a part outwards with `tilt`). */
