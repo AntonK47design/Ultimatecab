@@ -551,7 +551,7 @@ export class Game {
   /** The district's own rule, shown when a round starts and on arrival in a new district. */
   private showRule(seconds: number) {
     const d = this.career.district;
-    this.hud.toast(`${dname(d)}: ${t(`rule_${d.rule}` as StringKey)}`, 'good', seconds);
+    this.hud.toast(dname(d), 'good', seconds, t(`rule_${d.rule}` as StringKey));
   }
 
   private startRound() {
