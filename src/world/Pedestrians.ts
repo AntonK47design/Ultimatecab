@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { cityConfig, cityPitch as P } from '../config/city';
+import { cityConfig } from '../config/city';
 import { pedestrianConfig as cfg } from '../config/pedestrians';
 import { randomLook } from '../passengers/Passenger';
 import { palette } from '../config/palette';
@@ -20,34 +20,93 @@ import {
   type HairKind,
 } from './personKit';
 import type { RoadLayout } from './RoadFeatures';
+import type { RoadNet } from './RoadNet';
 import type { Blocker, TrafficCar } from './Traffic';
 
-const N = cityConfig.blocks;
-const B = cityConfig.blockSize;
-/** Ring the pedestrians walk on: middle of the sidewalk, relative to the block centre. */
-const R = B / 2 - cityConfig.sidewalkWidth / 2;
-const PERIM = 8 * R;
-/** Building footprint half size (pedestrians never end up inside it). */
-const WALL = B / 2 - cityConfig.sidewalkWidth;
-const CROSS = 2 * (B / 2 - R) + cityConfig.roadWidth;
-/** Ring corners (s = k · 2R) and edge directions, counter-clockwise seen from above. */
-const CORNERS: [number, number][] = [
-  [-R, -R],
-  [R, -R],
-  [R, R],
-  [-R, R],
-];
-const EDGES: [number, number][] = [
-  [1, 0],
-  [0, 1],
-  [-1, 0],
-  [0, -1],
-];
+const SW = cityConfig.sidewalkWidth;
+/** max distance across a road to the next block's corner */
+const MAX_CROSS = cityConfig.roadWidth + SW + 6;
+
+/** The sidewalk ring of a block: corners in the middle of the sidewalk, in curb order. */
+interface Ring {
+  pts: THREE.Vector2[];
+  /** running length at each corner (cum[n] = perimeter) */
+  cum: number[];
+  perim: number;
+  /** unit direction of the side starting at each corner */
+  dirs: THREE.Vector2[];
+  curb: THREE.Vector2[];
+  /** building footprint */
+  wall: THREE.Vector2[];
+  /** a little outside the footprint: where a diving pedestrian is pushed back to */
+  keep: THREE.Vector2[];
+}
+
+/** A convex polygon moved inwards by d (sides shifted, neighbours intersected). */
+function inset(poly: THREE.Vector2[], d: number) {
+  const n = poly.length;
+  let area = 0;
+  for (let k = 0; k < n; k++) area += poly[k].x * poly[(k + 1) % n].y - poly[(k + 1) % n].x * poly[k].y;
+  const sgn = area > 0 ? 1 : -1;
+  // inward normal of each side
+  const nor = poly.map((p, k) => {
+    const q = poly[(k + 1) % n];
+    return new THREE.Vector2(-(q.y - p.y), q.x - p.x).normalize().multiplyScalar(sgn);
+  });
+  return poly.map((p, k) => {
+    const kp = (k + n - 1) % n;
+    const a = nor[kp];
+    const b = nor[k];
+    // corner moves along the bisector so that both sides are d away
+    const bis = a.clone().add(b);
+    const c = 1 + a.dot(b);
+    return c < 1e-6 ? p.clone().addScaledVector(b, d) : p.clone().addScaledVector(bis, d / c);
+  });
+}
+
+function inside(poly: THREE.Vector2[], x: number, z: number) {
+  let r = false;
+  for (let k = 0, j = poly.length - 1; k < poly.length; j = k++) {
+    const a = poly[k];
+    const b = poly[j];
+    if (a.y > z !== b.y > z && x < ((b.x - a.x) * (z - a.y)) / (b.y - a.y) + a.x) r = !r;
+  }
+  return r;
+}
+
+/** Push a point inside a convex polygon out across its nearest side. */
+function pushOut(poly: THREE.Vector2[], pos: THREE.Vector3) {
+  if (!inside(poly, pos.x, pos.z)) return;
+  let best = Infinity;
+  let bx = pos.x;
+  let bz = pos.z;
+  for (let k = 0; k < poly.length; k++) {
+    const a = poly[k];
+    const b = poly[(k + 1) % poly.length];
+    const ex = b.x - a.x;
+    const ez = b.y - a.y;
+    const t = Math.max(0, Math.min(1, ((pos.x - a.x) * ex + (pos.z - a.y) * ez) / (ex * ex + ez * ez)));
+    const x = a.x + ex * t;
+    const z = a.y + ez * t;
+    const d = Math.hypot(pos.x - x, pos.z - z);
+    if (d < best) {
+      best = d;
+      bx = x;
+      bz = z;
+    }
+  }
+  pos.x = bx;
+  pos.z = bz;
+}
 
 type Mode = 'walk' | 'wait' | 'cross' | 'dodge' | 'down' | 'getup' | 'angry' | 'return';
 
 interface Ped {
-  block: [number, number];
+  block: number;
+  /** block the pedestrian is about to leave (to turn back while waiting to cross) */
+  prev: number;
+  /** ring corner reached after crossing */
+  toCorner: number;
   s: number;
   dir: 1 | -1;
   speed: number;
@@ -83,8 +142,6 @@ interface Part {
   used: number;
 }
 
-const blockCenter = (i: number) => (i + 0.5) * P - (N / 2) * P;
-
 /**
  * Pedestrians: walk around the blocks on the sidewalks, sometimes cross at the
  * crosswalks (traffic stops for them), and dive out of the way when the taxi comes
@@ -114,8 +171,28 @@ export class Pedestrians {
   private q = new THREE.Quaternion();
   private one = new THREE.Vector3(1, 1, 1);
   private screamCooldown = 0;
+  private rings: Ring[];
+  /** crossings: (block, corner, walking direction) → block and corner on the other side */
+  private links = new Map<number, [number, number]>();
 
-  constructor(scene: THREE.Scene, count: number, taxiPos: THREE.Vector3, private roads: RoadLayout | null = null) {
+  constructor(
+    scene: THREE.Scene,
+    count: number,
+    taxiPos: THREE.Vector3,
+    net: RoadNet,
+    private roads: RoadLayout | null = null,
+  ) {
+    this.rings = net.blocks.map((b) => {
+      const pts = inset(b.poly, SW / 2);
+      const cum = [0];
+      const dirs = pts.map((p, k) => {
+        const q = pts[(k + 1) % pts.length];
+        cum.push(cum[k] + p.distanceTo(q));
+        return q.clone().sub(p).normalize();
+      });
+      return { pts, cum, perim: cum[pts.length], dirs, curb: b.poly, wall: inset(b.poly, SW), keep: inset(b.poly, SW - 0.3) };
+    });
+    this.linkCrossings();
     const mat = crowdMaterial();
     const part = (geo: THREE.BufferGeometry, n: number): Part => {
       const mesh = new THREE.InstancedMesh(addCrowdAttributes(geo, n), mat, n);
@@ -163,7 +240,9 @@ export class Pedestrians {
         setCrowdColors(this.arms.mesh.geometry, i * 2 + k, cols);
       }
       const p: Ped = {
-        block: [0, 0],
+        block: 0,
+        prev: 0,
+        toCorner: 0,
         s: 0,
         dir: 1,
         speed: cfg.walkSpeed[0] + Math.random() * (cfg.walkSpeed[1] - cfg.walkSpeed[0]),
@@ -199,20 +278,57 @@ export class Pedestrians {
   }
 
   // ---------------------------------------------------------------- routes
+  /** For every ring corner and walking direction: the corner straight across the road, if any. */
+  private linkCrossings() {
+    const h = new THREE.Vector2();
+    const t = new THREE.Vector2();
+    this.rings.forEach((ring, bi) => {
+      const n = ring.pts.length;
+      for (let k = 0; k < n; k++) {
+        for (const dir of [1, -1] as const) {
+          // keep walking the way we came: along the side ending here (dir 1) or against the side starting here
+          if (dir > 0) h.copy(ring.dirs[(k + n - 1) % n]);
+          else h.copy(ring.dirs[k]).negate();
+          let best = MAX_CROSS;
+          let hit: [number, number] | null = null;
+          this.rings.forEach((o, oi) => {
+            if (oi === bi) return;
+            o.pts.forEach((q, qk) => {
+              t.subVectors(q, ring.pts[k]);
+              const along = t.dot(h);
+              if (along < 2 || along >= best || Math.abs(t.x * h.y - t.y * h.x) > 1) return;
+              best = along;
+              hit = [oi, qk];
+            });
+          });
+          if (hit) this.links.set((bi * 64 + k) * 2 + (dir > 0 ? 1 : 0), hit);
+        }
+      }
+    });
+  }
+
+  private corner(ring: Ring, s: number) {
+    s = ((s % ring.perim) + ring.perim) % ring.perim;
+    let k = 0;
+    while (k < ring.pts.length - 1 && ring.cum[k + 1] <= s) k++;
+    return k;
+  }
+
   private ringPoint(p: Ped, out: THREE.Vector3) {
-    const s = ((p.s % PERIM) + PERIM) % PERIM;
-    const k = Math.floor(s / (2 * R));
-    const f = s - k * 2 * R;
-    const [cx, cz] = CORNERS[k];
-    const [ex, ez] = EDGES[k];
-    out.set(blockCenter(p.block[0]) + cx + ex * f, cityConfig.sidewalkHeight, blockCenter(p.block[1]) + cz + ez * f);
-    return [ex * p.dir, ez * p.dir] as [number, number];
+    const ring = this.rings[p.block];
+    const s = ((p.s % ring.perim) + ring.perim) % ring.perim;
+    const k = this.corner(ring, s);
+    const f = s - ring.cum[k];
+    const c = ring.pts[k];
+    const e = ring.dirs[k];
+    out.set(c.x + e.x * f, cityConfig.sidewalkHeight, c.y + e.y * f);
+    return [e.x * p.dir, e.y * p.dir] as [number, number];
   }
 
   private place(p: Ped, taxiPos: THREE.Vector3, minDist: number, maxDist: number) {
     for (let attempt = 0; attempt < 40; attempt++) {
-      p.block = [Math.floor(Math.random() * N), Math.floor(Math.random() * N)];
-      p.s = Math.random() * PERIM;
+      p.block = Math.floor(Math.random() * this.rings.length);
+      p.s = Math.random() * this.rings[p.block].perim;
       this.ringPoint(p, p.pos);
       const d = Math.hypot(p.pos.x - taxiPos.x, p.pos.z - taxiPos.z);
       if (d >= minDist && d <= maxDist) break;
@@ -224,37 +340,36 @@ export class Pedestrians {
 
   /** Arrived at a corner: maybe cross the road straight ahead to the next block. */
   private atCorner(p: Ped, corner: number) {
-    const [hx, hz] = p.dir > 0 ? EDGES[(corner + 3) % 4] : [-EDGES[corner][0], -EDGES[corner][1]];
-    const ni = p.block[0] + hx;
-    const nj = p.block[1] + hz;
-    if (ni < 0 || nj < 0 || ni >= N || nj >= N || Math.random() > cfg.crossChance) return;
-    const [cx, cz] = CORNERS[corner];
-    const fx = blockCenter(p.block[0]) + cx;
-    const fz = blockCenter(p.block[1]) + cz;
-    // never across an overpass ramp (the road crossed runs along x when walking along z)
-    if (this.roads?.onOverpass(fx + hx * CROSS * 0.5, fz + hz * CROSS * 0.5, hz !== 0 ? 'x' : 'z')) return;
-    p.from.set(fx, fz);
-    p.to.set(p.from.x + hx * CROSS, p.from.y + hz * CROSS);
-    p.heading = [hx, hz];
-    p.block = [ni, nj];
+    const link = this.links.get((p.block * 64 + corner) * 2 + (p.dir > 0 ? 1 : 0));
+    if (!link || Math.random() > cfg.crossChance) return;
+    const from = this.rings[p.block].pts[corner];
+    const to = this.rings[link[0]].pts[link[1]];
+    const hx = to.x - from.x;
+    const hz = to.y - from.y;
+    const hl = Math.hypot(hx, hz);
+    // never across an overpass ramp (the road crossed runs across the walking direction)
+    if (this.roads?.onOverpass((from.x + to.x) / 2, (from.y + to.y) / 2, Math.abs(hz) > Math.abs(hx) ? 'x' : 'z')) return;
+    p.from.copy(from);
+    p.to.copy(to);
+    p.heading = [hx / hl, hz / hl];
+    p.prev = p.block;
+    p.block = link[0];
+    p.toCorner = link[1];
     p.mode = 'wait';
     p.t = 0;
   }
 
   /** Finished crossing: continue on the new block's ring in the same direction. */
   private arrive(p: Ped) {
-    const lx = p.to.x - blockCenter(p.block[0]);
-    const lz = p.to.y - blockCenter(p.block[1]);
-    const k = CORNERS.findIndex(([cx, cz]) => Math.abs(cx - lx) < 0.5 && Math.abs(cz - lz) < 0.5);
-    const [hx, hz] = p.heading;
-    if (k >= 0) {
-      if (EDGES[k][0] === hx && EDGES[k][1] === hz) {
-        p.s = k * 2 * R + 0.01;
-        p.dir = 1;
-      } else {
-        p.s = k * 2 * R - 0.01;
-        p.dir = -1;
-      }
+    const ring = this.rings[p.block];
+    const k = p.toCorner;
+    const e = ring.dirs[k];
+    if (e.x * p.heading[0] + e.y * p.heading[1] > 0.7) {
+      p.s = ring.cum[k] + 0.01;
+      p.dir = 1;
+    } else {
+      p.s = ring.cum[k] - 0.01;
+      p.dir = -1;
     }
     p.mode = 'walk';
   }
@@ -324,9 +439,10 @@ export class Pedestrians {
             p.phase += dt * p.speed * 4.2;
             break;
           }
-          const before = Math.floor((((p.s % PERIM) + PERIM) % PERIM) / (2 * R));
+          const ring = this.rings[p.block];
+          const before = this.corner(ring, p.s);
           p.s += p.dir * p.speed * dt;
-          const after = Math.floor((((p.s % PERIM) + PERIM) % PERIM) / (2 * R));
+          const after = this.corner(ring, p.s);
           const dir = this.ringPoint(p, p.pos);
           p.yaw = Math.atan2(dir[0], dir[1]);
           p.phase += dt * p.speed * 4.2;
@@ -343,14 +459,14 @@ export class Pedestrians {
             p.t = 0;
           } else if (p.t > 7) {
             // give up and walk back the other way
-            p.block = [p.block[0] - p.heading[0], p.block[1] - p.heading[1]];
+            p.block = p.prev;
             p.dir = p.dir > 0 ? -1 : 1;
             p.mode = 'walk';
           }
           break;
         }
         case 'cross': {
-          const k = Math.min(1, (p.t * cfg.crossSpeed) / CROSS);
+          const k = Math.min(1, (p.t * cfg.crossSpeed) / p.from.distanceTo(p.to));
           p.pos.set(p.from.x + (p.to.x - p.from.x) * k, k > 0.08 && k < 0.92 ? 0 : cityConfig.sidewalkHeight, p.from.y + (p.to.y - p.from.y) * k);
           p.phase += dt * cfg.crossSpeed * 4;
           this.onRoad.push({ x: p.pos.x, z: p.pos.z, half: 0.6 });
@@ -407,21 +523,11 @@ export class Pedestrians {
   }
 
   private onRoadArea(p: Ped) {
-    const lx = p.pos.x - blockCenter(p.block[0]);
-    const lz = p.pos.z - blockCenter(p.block[1]);
-    return Math.abs(lx) > B / 2 || Math.abs(lz) > B / 2;
+    return !inside(this.rings[p.block].curb, p.pos.x, p.pos.z);
   }
 
   private keepOutOfBuildings(p: Ped) {
-    const cx = blockCenter(p.block[0]);
-    const cz = blockCenter(p.block[1]);
-    const lx = p.pos.x - cx;
-    const lz = p.pos.z - cz;
-    const w = WALL + 0.3;
-    if (Math.abs(lx) < w && Math.abs(lz) < w) {
-      if (w - Math.abs(lx) < w - Math.abs(lz)) p.pos.x = cx + Math.sign(lx) * w;
-      else p.pos.z = cz + Math.sign(lz) * w;
-    }
+    pushOut(this.rings[p.block].keep, p.pos);
   }
 
   /** Dive sideways out of the taxi's path. (cx, cz) = offset from the taxi's line to the ped. */
@@ -435,11 +541,7 @@ export class Pedestrians {
       nz = -nz;
     }
     // don't jump into a wall: if that side is a building, take the other side
-    const cxB = blockCenter(p.block[0]);
-    const czB = blockCenter(p.block[1]);
-    const tx = p.pos.x + nx * 3 - cxB;
-    const tz = p.pos.z + nz * 3 - czB;
-    if (Math.abs(tx) < WALL && Math.abs(tz) < WALL) {
+    if (inside(this.rings[p.block].wall, p.pos.x + nx * 3, p.pos.z + nz * 3)) {
       nx = -nx;
       nz = -nz;
     }
