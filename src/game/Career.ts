@@ -3,6 +3,7 @@ import { careerConfig as cc, MAX_LEVEL, UPGRADES, type UpgradeId } from '../conf
 import { districts, districtById, type District, type DistrictId } from '../config/districts';
 import { Save } from './Save';
 import { vehicleConfig } from '../config/vehicle';
+import { cabDesignById, cabDesigns, defaultCab, type CabStyleId } from '../vehicle/cabDesigns';
 
 /** top speed from vehicle.ts before any garage vehicle or upgrade touches it (m/s) */
 const BASE_TOP_SPEED = vehicleConfig.maxSpeed;
@@ -24,8 +25,13 @@ interface CareerData {
   /** best money per round minute in each district */
   bestRate: Partial<Record<DistrictId, number>>;
   upgrades: Record<UpgradeId, number>;
-  paints: string[];
-  paint: string;
+  /** body styles of the yellow cab bought, and the one in use */
+  styles: string[];
+  style: string;
+  /** paint jobs bought in earlier versions (refunded once, then ignored) */
+  paints?: string[];
+  paint?: string;
+  paintsRefunded?: boolean;
   cars: string[];
   car: string;
   daily: { day: string; streak: number };
@@ -38,8 +44,9 @@ const fresh = (): CareerData => ({
   district: 'midtown',
   bestRate: {},
   upgrades: { engine: 0, tires: 0, meter: 0 },
-  paints: ['classic'],
-  paint: 'classic',
+  styles: [defaultCab],
+  style: defaultCab,
+  paintsRefunded: true,
   cars: ['cab'],
   car: 'cab',
   daily: { day: '', streak: 0 },
@@ -59,7 +66,7 @@ function dayIndex(day: string) {
 /**
  * Career progress, saved in the 'progress' key (next to the tutorial flag):
  * money banked from every round, stars per district (from the best money per minute),
- * garage upgrades and paint jobs, the daily bonus streak and the daily task.
+ * garage upgrades, vehicles and cab body styles, the daily bonus streak and the daily task.
  */
 export class Career {
   private d: CareerData = fresh();
@@ -69,7 +76,16 @@ export class Career {
     if (raw && typeof raw === 'object') {
       const f = fresh();
       this.d = { ...f, ...raw, upgrades: { ...f.upgrades, ...(raw.upgrades ?? {}) }, daily: { ...f.daily, ...(raw.daily ?? {}) } } as CareerData;
-      if (!Array.isArray(this.d.paints) || !this.d.paints.includes('classic')) this.d.paints = ['classic', ...(this.d.paints ?? [])];
+      if (!Array.isArray(this.d.styles) || !this.d.styles.includes(defaultCab)) this.d.styles = [defaultCab, ...(Array.isArray(this.d.styles) ? this.d.styles : [])];
+      if (!this.d.styles.includes(this.d.style)) this.d.style = defaultCab;
+      // paint jobs became body styles: give back what was spent on paints, once
+      if (!raw.paintsRefunded) {
+        const spent = (Array.isArray(raw.paints) ? raw.paints : []).reduce((s, p) => s + (cc.legacyPaintPrices[p] ?? 0), 0);
+        this.d.bank += spent;
+        this.d.paintsRefunded = true;
+        this.refunded = spent;
+        if (spent > 0) this.save();
+      }
       if (!Array.isArray(this.d.cars) || !this.d.cars.includes('cab')) this.d.cars = ['cab', ...(this.d.cars ?? [])];
       if (!this.d.cars.includes(this.d.car)) this.d.car = 'cab';
     }
@@ -80,11 +96,11 @@ export class Career {
     Save.write({ progress: { ...(Save.get<object>('progress') ?? {}), ...this.d } });
   }
 
-  /** Test builds only: every district (3 stars), car, paint and upgrade, plus spending money. */
+  /** Test builds only: every district (3 stars), car, body style and upgrade, plus spending money. */
   unlockAll() {
     for (const d of districts) this.d.bestRate[d.id] = Math.max(this.d.bestRate[d.id] ?? 0, d.starGoals[2]);
     for (const u of UPGRADES) this.d.upgrades[u] = MAX_LEVEL;
-    this.d.paints = cc.paints.map((p) => p.id);
+    this.d.styles = cabDesigns.map((c) => c.id);
     this.d.cars = cars.map((c) => c.id);
     this.d.bank += 100000;
     this.save();
@@ -177,23 +193,29 @@ export class Career {
     return true;
   }
 
-  get paint() {
-    return cc.paints.find((p) => p.id === this.d.paint) ?? cc.paints[0];
+  /** money given back for paint jobs bought in earlier versions (this session, for a notice) */
+  refunded = 0;
+
+  /** Body style of the yellow cab. */
+  get style(): CabStyleId {
+    return cabDesignById(this.d.style).id;
   }
 
-  owns(paint: string) {
-    return this.d.paints.includes(paint);
+  ownsStyle(id: string) {
+    return this.d.styles.includes(id);
   }
 
-  /** Buy (if needed) and select a paint job. */
-  choosePaint(id: string) {
-    const p = cc.paints.find((x) => x.id === id);
-    if (!p) return false;
-    if (!this.owns(id)) {
-      if (!this.spend(p.price)) return false;
-      this.d.paints.push(id);
+  /** Buy (if needed) and select a body style; it is for the yellow cab, so that becomes the vehicle. */
+  chooseStyle(id: CabStyleId) {
+    const s = cabDesigns.find((c) => c.id === id);
+    if (!s) return false;
+    if (!this.ownsStyle(id)) {
+      if (!this.spend(s.price)) return false;
+      this.d.styles.push(id);
     }
-    this.d.paint = id;
+    this.d.style = id;
+    this.d.car = 'cab';
+    this.trial = null;
     this.save();
     return true;
   }

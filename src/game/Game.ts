@@ -47,7 +47,7 @@ import { Scores, type ScoreEntry } from './Scores';
 import { qualityPixelRatio, settings, vibrate } from './Settings';
 import { Stunts, type StuntEvent } from './Stunts';
 import { Career } from './Career';
-import { careerConfig, paintColor } from '../config/career';
+import { careerConfig } from '../config/career';
 import { districtById, districts, ruleConfig, type District, type DistrictId } from '../config/districts';
 
 /** Car values before garage upgrades. */
@@ -465,7 +465,7 @@ export class Game {
     }, 60);
   }
 
-  /** Garage vehicle, upgrades and paint → car values, body and colour. */
+  /** Garage vehicle, cab body style and upgrades → car values and body. */
   private applyGarage() {
     const c = this.career;
     const model = c.car;
@@ -480,16 +480,16 @@ export class Game {
     cameraConfig.distance = BASE_CAM.distance * model.camScale;
     cameraConfig.height = BASE_CAM.height * model.camScale;
     cameraConfig.roofHeight = model.id === 'london' ? 1.15 : model.id === 'vespa' ? 0.7 : BASE_CAM.roofHeight;
-    if (this.taxi.model !== model) {
+    if (this.taxi.model !== model || this.taxi.cabStyle !== c.style) {
       this.coreObjs?.delete(this.taxi.mesh.root);
-      this.taxi.setModel(model);
+      this.taxi.setModel(model, c.style);
       this.coreObjs?.add(this.taxi.mesh.root);
       this.damage.bind(this.taxi.mesh, model.bodyHalf);
       this.chassisHandles = new Set(this.taxi.colliders.map((col) => col.handle));
       this.keepBodies.add(this.taxi.body.handle);
     }
     this.taxi.applyMassProperties();
-    this.taxi.mesh.paint.color.setHex(paintColor(c.paint, model));
+    this.taxi.mesh.paint.color.setHex(model.color);
     this.applyPerks();
   }
 
@@ -565,6 +565,11 @@ export class Game {
     this.bestTip = 0;
     this.continued = false;
     this.doubled = false;
+    if (this.career.refunded > 0) {
+      // once: earlier paint jobs became cab body styles, their price went back to the bank
+      this.hud.toast(t('paintsRefunded').replace('{n}', money(this.career.refunded)), 'good', 4);
+      this.career.refunded = 0;
+    }
     this.entry = null;
     this.bestBefore = this.scores.best(settings.roundMinutes, this.career.district.id);
     this.combo = 0;

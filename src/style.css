@@ -477,6 +477,11 @@ body:not(.playing) .speedo { display: none; }
 .pname { font-weight: 900; font-size: max(13px, calc(var(--u) * 0.15)); }
 .pprice { font-weight: 800; font-size: max(13px, calc(var(--u) * 0.15)); opacity: 0.85; }
 .paint[disabled] .pprice { color: #8a3b2e; opacity: 1; }
+/* cab body styles: side silhouettes in the taxi yellow */
+.paint.style { color: var(--taxi); }
+.paint.style .pname, .paint.style .pprice { color: var(--ink); }
+.sil { width: 92%; height: auto; aspect-ratio: 4.9 / 2.25; }
+.paint[disabled] .sil { opacity: 0.45; }
 .g-hint { font-weight: 700; font-size: max(13px, calc(var(--u) * 0.14)); opacity: 0.7; margin: 0; }
 
 /* shop */
@@ -522,6 +527,7 @@ body:not(.playing) .speedo { display: none; }
   .car-act { flex-direction: row; }
   .car-act .btn.small, .upg .btn.small { min-height: 38px; }
   .paints { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .paints.styles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .paint { padding: 6px 1px; }
   .swatch { width: 30px; height: 30px; }
   .pname { font-size: 12px; }

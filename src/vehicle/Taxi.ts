@@ -21,10 +21,10 @@ import { cars, type CarModel } from '../config/cars';
 const DEG = Math.PI / 180;
 
 /** Body mesh for a garage vehicle: the yellow cab comes from the design catalogue (cabDesigns.ts). */
-function buildCarMesh(id: string, locals: THREE.Vector3[], wheelRadius: number): TaxiMesh {
+function buildCarMesh(id: string, locals: THREE.Vector3[], wheelRadius: number, style: string): TaxiMesh {
   if (id === 'vespa') return buildVespaMesh(locals, wheelRadius);
   if (id === 'london') return buildTaxiMesh(locals, wheelRadius, true);
-  return buildCab(currentCabDesign(), locals, wheelRadius);
+  return buildCab(currentCabDesign(style), locals, wheelRadius);
 }
 
 /** Door swing: a spring with a little overshoot when it flies open, and a firm shut. */
@@ -146,7 +146,7 @@ export class Taxi {
       longSpeed: 0,
     }));
 
-    this.mesh = buildCarMesh('cab', locals, cfg.wheelRadius);
+    this.mesh = buildCarMesh('cab', locals, cfg.wheelRadius, this.cabStyle);
     scene.add(this.mesh.root);
     this.shadow = buildBlobShadow(1, 1);
     this.shadow.geometry.scale(M.shadow[0], 1, M.shadow[1]);
@@ -175,8 +175,13 @@ export class Taxi {
    * Swaps the vehicle (garage): body mesh, colliders, wheel positions and mass.
    * The handling values in vehicleConfig must already be set for the new model.
    */
-  setModel(model: CarModel) {
-    if (model === this.model) return;
+  /** body style of the yellow cab (cabDesigns.ts) */
+  cabStyle = 'classic';
+
+  /** Switch vehicle, or the cab's body style: new colliders and body mesh. */
+  setModel(model: CarModel, style = this.cabStyle) {
+    if (model === this.model && style === this.cabStyle) return;
+    this.cabStyle = style;
     this.model = model;
     for (const c of this.colliders) this.world.removeCollider(c, false);
     this.colliders.length = 0;
@@ -191,7 +196,7 @@ export class Taxi {
       }
     });
     const locals = this.wheels.map((w) => w.local.clone());
-    this.mesh = buildCarMesh(model.id, locals, cfg.wheelRadius);
+    this.mesh = buildCarMesh(model.id, locals, cfg.wheelRadius, this.cabStyle);
     this.doorState = [];
     scene?.add(this.mesh.root);
     const g = this.shadow.geometry as THREE.PlaneGeometry;

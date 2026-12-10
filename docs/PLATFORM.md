@@ -49,7 +49,7 @@ Leaderboards are listed in `public/playgama-bridge-config.json`.
 - **Analytics** (`analytics.send`):
   - `round_finished`, `round_left`
   - `tutorial_completed`
-  - `upgrade_purchased`, `car_bought`
+  - `upgrade_purchased`, `car_bought`, `style_bought`
   - `district_travel`, `district_drive_through`
   - `rewarded_garage_cash`, `rewarded_test_drive`
   - `iap_purchased`, `iap_restored`

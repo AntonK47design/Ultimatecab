@@ -5,12 +5,15 @@
  * Pick one in game with `?cab=<id>`; `defaultCab` is used otherwise.
  */
 export type P = [number, number];
+export type CabStyleId = 'classic' | 'seventies' | 'fifties' | 'modern';
 /** a point, or a quadratic curve (control point and end point) */
 export type ProfileStep = P | { q: P; to: P };
 
 export interface CabDesign {
-  id: string;
+  id: CabStyleId;
   name: string;
+  /** garage price (unlock) */
+  price: number;
   /** side silhouette (z, y): front bottom corner, up the nose, over hood and roof, down to the rear bottom corner; the wheel arches are cut in */
   profile: ProfileStep[];
   halfWidth: number;
@@ -69,6 +72,7 @@ const arch = { r: 0.56, cy: -0.4 };
 const classic: CabDesign = {
   id: 'classic',
   name: 'Classic',
+  price: 0,
   profile: [
     [-2.2, -0.42],
     [-2.27, -0.3],
@@ -136,6 +140,7 @@ const classic: CabDesign = {
 const seventies: CabDesign = {
   id: 'seventies',
   name: 'Seventies',
+  price: 600,
   profile: [
     [-2.22, -0.42],
     [-2.3, -0.3],
@@ -205,6 +210,7 @@ const seventies: CabDesign = {
 const fifties: CabDesign = {
   id: 'fifties',
   name: 'Fifties',
+  price: 1400,
   profile: [
     [-2.16, -0.42],
     [-2.24, -0.24],
@@ -270,6 +276,7 @@ const fifties: CabDesign = {
 const modern: CabDesign = {
   id: 'modern',
   name: 'Modern',
+  price: 2800,
   profile: [
     [-2.14, -0.42],
     [-2.22, -0.26],
@@ -335,10 +342,47 @@ const modern: CabDesign = {
 };
 
 export const cabDesigns: CabDesign[] = [classic, seventies, fifties, modern];
-export const defaultCab = 'classic';
+export const defaultCab: CabStyleId = 'classic';
 
-/** The design to build: `?cab=<id>` or the default. */
-export function currentCabDesign(): CabDesign {
+export const cabDesignById = (id: string) => cabDesigns.find((c) => c.id === id) ?? cabDesigns.find((c) => c.id === defaultCab)!;
+
+/** The design to build: `?cab=<id>` (testing) or the style chosen in the garage. */
+export function currentCabDesign(style: string = defaultCab): CabDesign {
   const want = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('cab') : null;
-  return cabDesigns.find((c) => c.id === want) ?? cabDesigns.find((c) => c.id === defaultCab)!;
+  return cabDesignById(want && cabDesigns.some((c) => c.id === want) ? want : style);
+}
+
+/** Side view as a small SVG (garage cards): body with arches, glass, wheels. */
+export function cabSilhouette(d: CabDesign): string {
+  const pts: P[] = [];
+  const q = (a: P, c: P, b: P) => {
+    for (let i = 1; i <= 6; i++) {
+      const t = i / 6;
+      pts.push([(1 - t) * (1 - t) * a[0] + 2 * t * (1 - t) * c[0] + t * t * b[0], (1 - t) * (1 - t) * a[1] + 2 * t * (1 - t) * c[1] + t * t * b[1]]);
+    }
+  };
+  for (const s of d.profile) {
+    if (Array.isArray(s)) pts.push(s);
+    else q(pts[pts.length - 1], s.q, s.to);
+  }
+  const { r, cy } = d.arch;
+  const w = Math.sqrt(r * r - (d.bottom - cy) ** 2);
+  const a0 = Math.atan2(d.bottom - cy, w);
+  for (const za of [1.38, -1.42]) {
+    pts.push([za + w, d.bottom]);
+    for (let i = 0; i <= 10; i++) {
+      const a = a0 + ((Math.PI - 2 * a0) * i) / 10;
+      pts.push([za + Math.cos(a) * r, cy + Math.sin(a) * r]);
+    }
+  }
+  // svg: x = z, y = −y, viewBox around the car
+  const path = (ps: P[]) => 'M' + ps.map(([z, y]) => `${z.toFixed(2)} ${(-y).toFixed(2)}`).join('L') + 'Z';
+  const g = d.greenhouse;
+  const cz = g.reduce((s, p) => s + p[0], 0) / g.length;
+  const gy = g.reduce((s, p) => s + p[1], 0) / g.length;
+  const glass = g.map(([z, y]): P => [cz + (z - cz) * 0.86, gy + (y - gy) * 0.8]);
+  const wheels = [-1.42, 1.38].map((z) => `<circle cx="${z}" cy="0.4" r="0.42" fill="#26242b"/><circle cx="${z}" cy="0.4" r="0.2" fill="${d.wheel === 'whitewall' ? '#f1ede2' : '#b9bcc2'}"/>`).join('');
+  const pillars = d.pillars.map((p) => `<rect x="${p.z - p.w / 2}" y="${-(d.roof - 0.03)}" width="${p.w}" height="${d.roof - d.belt}" fill="currentColor"/>`).join('');
+  const signY = -(d.sign.y + d.sign.h);
+  return `<svg class="sil" viewBox="-2.45 -1.35 4.9 2.25" aria-hidden="true"><path d="${path(pts)}" fill="currentColor" stroke="#2b2733" stroke-width="0.05" stroke-linejoin="round"/><path d="${path(glass)}" fill="#263044"/>${pillars}<rect x="${d.sign.z - d.sign.w / 2}" y="${signY}" width="${d.sign.w}" height="${d.sign.h}" rx="0.04" fill="#fff3c4" stroke="#2b2733" stroke-width="0.03"/>${wheels}</svg>`;
 }
