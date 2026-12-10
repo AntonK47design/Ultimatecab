@@ -1,3 +1,4 @@
+import type { Outfit } from '../world/personKit';
 import type { Wish } from '../config/rules';
 
 /**
@@ -167,6 +168,8 @@ export interface Look {
   pants: string;
   hat: 'none' | 'cap' | 'beanie' | 'bun';
   voicePitch: number;
+  /** clothes and haircut of the 3D figure (made from the hat when missing) */
+  outfit?: Outfit;
 }
 
 /** Cartoon face for the HUD passenger card. */
@@ -181,8 +184,20 @@ export function drawFace(g: CanvasRenderingContext2D, look: Look, s: number, moo
   g.beginPath();
   g.roundRect(22, 22, 56, 60, 18);
   g.fill();
-  g.fillStyle = look.hair;
-  if (look.hat === 'cap') {
+  const o = look.outfit;
+  if (o?.hair === 'long') {
+    g.fillStyle = look.hair;
+    g.beginPath();
+    g.roundRect(16, 22, 14, 52, 7);
+    g.roundRect(70, 22, 14, 52, 7);
+    g.fill();
+  }
+  g.fillStyle = (look.hat === 'cap' || look.hat === 'beanie') && o ? o.accent : look.hair;
+  if (o?.hair === 'bald') {
+    // just a fringe of hair at the sides
+    g.fillRect(20, 34, 6, 14);
+    g.fillRect(74, 34, 6, 14);
+  } else if (look.hat === 'cap') {
     g.fillRect(18, 16, 64, 16);
     g.fillRect(50, 26, 40, 8);
   } else if (look.hat === 'beanie') {

@@ -12,11 +12,27 @@ import {
 } from '../world/physics';
 import { Gearbox } from './Gearbox';
 import { Spring } from './Spring';
-import { BODY_PIVOT_Y, buildBlobShadow, buildTaxiMesh, type TaxiMesh } from './taxiMesh';
-import { buildVespaMesh } from './vespaMesh';
+import { BODY_PIVOT_Y, buildBlobShadow, type TaxiMesh } from './taxiMesh';
+import { buildVespaMesh, vespaDesignById } from './vespaMesh';
+import { buildCab } from './cabBuilder';
+import { currentCabDesign } from './cabDesigns';
+import { londonDesignById } from './londonDesigns';
 import { cars, type CarModel } from '../config/cars';
 
 const DEG = Math.PI / 180;
+
+/** Body mesh for a garage vehicle in one of its looks (variants.ts). */
+function buildCarMesh(id: string, locals: THREE.Vector3[], wheelRadius: number, look: string): TaxiMesh {
+  if (id === 'vespa') return buildVespaMesh(locals, wheelRadius, vespaDesignById(look));
+  if (id === 'london') return buildCab(londonDesignById(look), locals, wheelRadius);
+  return buildCab(currentCabDesign(look), locals, wheelRadius);
+}
+
+/** Door swing: a spring with a little overshoot when it flies open, and a firm shut. */
+const DOOR_K = 48;
+const DOOR_DAMP = 2 * 0.6 * Math.sqrt(DOOR_K);
+/** doors close by themselves above this speed (m/s) */
+const DOOR_CLOSE_SPEED = 3;
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
 export interface Wheel {
@@ -47,6 +63,11 @@ export class Taxi {
   readonly shadow: THREE.Mesh;
   readonly gearbox = new Gearbox();
   readonly wheels: Wheel[];
+  /** called when a door falls shut (door sound) */
+  onDoorShut?: () => void;
+  private doorState: { angle: number; vel: number; want: boolean }[] = [];
+  private tmpV = new THREE.Vector3();
+  private tmpQ = new THREE.Quaternion();
 
   // --- state readable by audio / camera / HUD ---
   steer = 0; // smoothed −1..1 (+ = right)
@@ -126,7 +147,7 @@ export class Taxi {
       longSpeed: 0,
     }));
 
-    this.mesh = buildTaxiMesh(locals, cfg.wheelRadius);
+    this.mesh = buildCarMesh('cab', locals, cfg.wheelRadius, this.look);
     scene.add(this.mesh.root);
     this.shadow = buildBlobShadow(1, 1);
     this.shadow.geometry.scale(M.shadow[0], 1, M.shadow[1]);
@@ -155,8 +176,13 @@ export class Taxi {
    * Swaps the vehicle (garage): body mesh, colliders, wheel positions and mass.
    * The handling values in vehicleConfig must already be set for the new model.
    */
-  setModel(model: CarModel) {
-    if (model === this.model) return;
+  /** look of the current vehicle (variants.ts) */
+  look = 'classic';
+
+  /** Switch vehicle, or its look: new colliders and body mesh. */
+  setModel(model: CarModel, look = this.look) {
+    if (model === this.model && look === this.look) return;
+    this.look = look;
     this.model = model;
     for (const c of this.colliders) this.world.removeCollider(c, false);
     this.colliders.length = 0;
@@ -171,7 +197,8 @@ export class Taxi {
       }
     });
     const locals = this.wheels.map((w) => w.local.clone());
-    this.mesh = model.id === 'vespa' ? buildVespaMesh(locals, cfg.wheelRadius) : buildTaxiMesh(locals, cfg.wheelRadius, model.id === 'london');
+    this.mesh = buildCarMesh(model.id, locals, cfg.wheelRadius, this.look);
+    this.doorState = [];
     scene?.add(this.mesh.root);
     const g = this.shadow.geometry as THREE.PlaneGeometry;
     g.dispose();
@@ -592,5 +619,67 @@ export class Taxi {
     } else {
       this.shadow.visible = false;
     }
+  }
+
+  // ------------------------------------------------------------------ doors
+
+  /** True if this vehicle has doors that open for passengers. */
+  get hasDoors() {
+    return !!this.mesh.doors?.length;
+  }
+
+  /** −1 if a world point is on the taxi's left, +1 on its right. */
+  sideOf(p: THREE.Vector3): number {
+    this.tmpV.subVectors(p, this.renderPos).applyQuaternion(this.tmpQ.copy(this.renderQuat).invert());
+    return this.tmpV.x < 0 ? -1 : 1;
+  }
+
+  /** World position on the pavement just outside the rear door on that side (null without doors). */
+  doorPoint(side: number, out = new THREE.Vector3()): THREE.Vector3 | null {
+    const d = this.mesh.doors?.find((x) => x.side === side);
+    if (!d) return null;
+    return out.copy(d.center).applyQuaternion(this.renderQuat).add(this.renderPos);
+  }
+
+  /** Ask the rear door on one side to open or close (it swings there smoothly). */
+  setDoor(side: number, open: boolean) {
+    this.syncDoorState();
+    this.mesh.doors?.forEach((d, i) => {
+      if (d.side === side) this.doorState[i].want = open;
+    });
+  }
+
+  closeDoors() {
+    for (const s of this.doorState) s.want = false;
+  }
+
+  private syncDoorState() {
+    const n = this.mesh.doors?.length ?? 0;
+    while (this.doorState.length < n) this.doorState.push({ angle: 0, vel: 0, want: false });
+    this.doorState.length = n;
+  }
+
+  /** Animate the doors (call once per rendered frame). */
+  updateDoors(dt: number) {
+    const doors = this.mesh.doors;
+    if (!doors?.length) return;
+    this.syncDoorState();
+    if (Math.abs(this.forwardSpeed) > DOOR_CLOSE_SPEED) this.closeDoors();
+    const h = Math.min(dt, 0.05) / 2;
+    doors.forEach((d, i) => {
+      const s = this.doorState[i];
+      const target = s.want ? d.maxAngle : 0;
+      for (let k = 0; k < 2; k++) {
+        s.vel += (DOOR_K * (target - s.angle) - DOOR_DAMP * s.vel) * h;
+        s.angle += s.vel * h;
+      }
+      if (s.angle <= 0) {
+        // the frame stops it: a closing door shuts with a thud
+        if (s.vel < -0.8) this.onDoorShut?.();
+        s.angle = 0;
+        s.vel = 0;
+      }
+      d.pivot.rotation.y = d.side * s.angle;
+    });
   }
 }

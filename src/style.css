@@ -477,6 +477,14 @@ body:not(.playing) .speedo { display: none; }
 .pname { font-weight: 900; font-size: max(13px, calc(var(--u) * 0.15)); }
 .pprice { font-weight: 800; font-size: max(13px, calc(var(--u) * 0.15)); opacity: 0.85; }
 .paint[disabled] .pprice { color: #8a3b2e; opacity: 1; }
+/* cab body styles: side silhouettes in the taxi yellow */
+.paint.style { color: var(--taxi); }
+.look-sec { width: 100%; margin-bottom: 10px; }
+.look-sec h3 { margin: 2px 0 6px; font-size: 15px; text-align: left; }
+.look-sec h3 small { font-weight: 600; opacity: 0.6; font-size: 12px; }
+.paint.style .pname, .paint.style .pprice { color: var(--ink); }
+.sil { width: 92%; height: auto; aspect-ratio: 4.9 / 2.25; }
+.paint[disabled] .sil { opacity: 0.45; }
 .g-hint { font-weight: 700; font-size: max(13px, calc(var(--u) * 0.14)); opacity: 0.7; margin: 0; }
 
 /* shop */
@@ -522,6 +530,7 @@ body:not(.playing) .speedo { display: none; }
   .car-act { flex-direction: row; }
   .car-act .btn.small, .upg .btn.small { min-height: 38px; }
   .paints { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .paints.styles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .paint { padding: 6px 1px; }
   .swatch { width: 30px; height: 30px; }
   .pname { font-size: 12px; }
@@ -538,7 +547,7 @@ body:not(.playing) .speedo { display: none; }
 /* what a passenger's wish asks of the driver: on the card and under the pickup toast */
 .hud-how { font-weight: 800; font-size: calc(var(--u) * 0.12); line-height: 1.15; color: var(--ink); margin-top: 2px; }
 .hud-how:empty { display: none; }
-.hud-toast-sub { font-size: calc(var(--u) * 0.2); color: #fff; text-align: center; margin-top: calc(var(--u) * 0.04); -webkit-text-stroke-width: calc(var(--u) * 0.016); }
+.hud-toast-sub { white-space: normal; width: max-content; max-width: min(84vw, calc(var(--u) * 6)); margin-inline: auto; font-size: calc(var(--u) * 0.24); color: #fff; text-align: center; margin-top: calc(var(--u) * 0.04); -webkit-text-stroke-width: calc(var(--u) * 0.016); }
 .hud-toast { text-align: center; }
 
 /* near-square windows (e.g. a portal iframe on a tablet): the garage is a centred card, not a narrow side column */

@@ -437,6 +437,11 @@ export class Traffic {
     }
   }
 
+  /** before rendering: level of detail and view culling */
+  cull(camera: THREE.Camera) {
+    this.meshes.cull(camera);
+  }
+
   sync() {
     for (const car of this.cars) this.meshes.write(car.model, car.slot, car.shadow, car.body.translation(), car.body.rotation());
     this.meshes.flag();

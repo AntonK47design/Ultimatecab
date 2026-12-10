@@ -63,7 +63,11 @@ const flatDist = (a: THREE.Vector3, b: THREE.Vector3) => Math.hypot(a.x - b.x, a
 export class PassengerManager {
   waiting: Waiting[] = [];
   ride: Ride | null = null;
-  private boarding: { w: Waiting } | null = null;
+  private boarding: { w: Waiting; side: number } | null = null;
+  /** side whose rear door we hold open (0: none) and how long it stays open after a drop-off */
+  private doorSide = 0;
+  private doorHold = 0;
+  private doorHoldSide = 0;
   private leaving: Passenger[] = [];
   enabled = true;
   /** district money multiplier (fare, time bonus, wish tips) */
@@ -219,6 +223,7 @@ export class PassengerManager {
   update(dt: number, taxi: Taxi, cameraPos: THREE.Vector3, active: boolean) {
     const taxiPos = taxi.renderPos;
     const stopped = taxi.speed < this.stopSpeed && taxi.groundedCount > 0;
+    this.updateDoors(dt, taxi, active);
 
     for (const w of this.waiting) w.p.update(dt, cameraPos, flatDist(w.spawn.pos, taxiPos));
     for (const p of this.leaving) p.update(dt, cameraPos, 999);
@@ -252,8 +257,11 @@ export class PassengerManager {
       const idx = this.waiting.findIndex((w) => flatDist(w.spawn.pos, taxiPos) < rules.pickupRadius);
       if (idx >= 0) {
         const w = this.waiting.splice(idx, 1)[0];
-        this.boarding = { w };
-        w.p.board(taxiPos);
+        const side = taxi.sideOf(w.p.root.position);
+        this.boarding = { w, side };
+        const door = taxi.doorPoint(side);
+        if (door) w.p.board(door, true);
+        else w.p.board(taxiPos);
         const meters = Math.abs(w.spawn.pos.x - w.dest.pos.x) + Math.abs(w.spawn.pos.z - w.dest.pos.z);
         const sight = w.p.wish === 'tourist' ? this.pickSight(w.spawn.pos, w.dest.pos) : null;
         // the detour to the sight is added to par, so the tourist costs no time bonus
@@ -303,6 +311,32 @@ export class PassengerManager {
     }
   }
 
+  /**
+   * Rear door on the passenger's side: opens when the taxi slows down next to a waiting passenger,
+   * stays open while they get in, opens again at the drop-off. The taxi closes it when driving off.
+   */
+  private updateDoors(dt: number, taxi: Taxi, active: boolean) {
+    if (!taxi.hasDoors) return;
+    this.doorHold = Math.max(0, this.doorHold - dt);
+    const taxiPos = taxi.renderPos;
+    let want = 0;
+    if (this.boarding && !this.boarding.w.p.done) want = this.boarding.side;
+    else if (this.doorHold > 0) want = this.doorHoldSide;
+    else if (active && !this.ride && taxi.speed < this.stopSpeed * 1.6) {
+      let best = rules.pickupRadius + 3;
+      for (const w of this.waiting) {
+        const d = flatDist(w.spawn.pos, taxiPos);
+        if (d < best) {
+          best = d;
+          want = taxi.sideOf(w.p.root.position);
+        }
+      }
+    }
+    if (want !== this.doorSide && this.doorSide) taxi.setDoor(this.doorSide, false);
+    if (want) taxi.setDoor(want, true);
+    this.doorSide = want;
+  }
+
   private deliver(r: Ride, taxi: Taxi) {
     const m = this.moneyFactor * this.fareFactor;
     let fare = Math.round((rules.fareBase + rules.farePerBlock * r.blocks) * m);
@@ -343,9 +377,14 @@ export class PassengerManager {
     const extraTime = Math.min(rules.deliveryTimeMax, rules.deliveryTimeBase + rules.deliveryTimePerBlock * r.blocks) + this.extraTime;
     const cleanBonus = rule === 'careful' && r.crashes === 0 ? Math.round(fare * ruleConfig.carefulCleanBonus) : 0;
     const total = fare + timeBonus + stuntTips + wishTip + cleanBonus;
-    // passenger hops out on the sidewalk side and cheers
+    // passenger gets out on the sidewalk side (through the rear door if there is one) and cheers
     const p = new Passenger(r.wish, r.blocks, r.look);
-    tmp.copy(r.dest.pos);
+    const side = taxi.sideOf(r.dest.pos);
+    if (taxi.doorPoint(side, tmp)) {
+      this.doorHold = 1.3;
+      this.doorHoldSide = side;
+      taxi.setDoor(side, true);
+    } else tmp.copy(r.dest.pos);
     p.cheer(tmp, r.dest.out.clone().negate());
     this.scene.add(p.root);
     this.leaving.push(p);

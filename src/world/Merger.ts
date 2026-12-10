@@ -59,8 +59,9 @@ export class Merger {
       let u: number;
       let v: number;
       if (ny > 0.5) {
-        u = 0.03; // roof: plain wall texel of the window cell
-        v = 0.03;
+        // roof: a plain texel at the cell corner; v < 0 also tells the facade shader "no window"
+        u = 0.03;
+        v = -0.97;
       } else if (nx > 0.5) {
         u = p.getZ(i) / 3.2;
         v = p.getY(i) / 3.6;

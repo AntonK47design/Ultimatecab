@@ -4,9 +4,10 @@ import { GameSfx } from '../audio/GameSfx';
 import type { ScoreEntry, Scores } from '../game/Scores';
 import type { Career } from '../game/Career';
 import { rules } from '../config/rules';
-import { careerConfig, MAX_LEVEL, paintColor, UPGRADES, type UpgradeId } from '../config/career';
+import { careerConfig, MAX_LEVEL, UPGRADES, type UpgradeId } from '../config/career';
+import { VARIANTS } from '../vehicle/variants';
 import { districts, type District, type DistrictId } from '../config/districts';
-import { cars, type CarId } from '../config/cars';
+import { carById, cars, type CarId } from '../config/cars';
 import { saveSettings, settings, type Quality } from '../game/Settings';
 import { dname, lang, money, t, type StringKey } from './i18n';
 import { el } from './Overlay';
@@ -69,7 +70,7 @@ function isTestBuild() {
   return h.endsWith('github.io') || h === 'localhost' || h === '127.0.0.1';
 }
 
-type GarageTab = 'cars' | 'tuning' | 'paint' | 'shop';
+type GarageTab = 'cars' | 'tuning' | 'styles' | 'shop';
 type ScreenName = 'start' | 'pause' | 'results' | 'settings' | 'leaderboard' | 'garage' | 'districts' | 'daily' | 'travel' | 'none';
 
 const LOGO = `<div class="logo"><span class="logo-a">TAXI</span><span class="logo-b">MAYHEM</span></div>`;
@@ -224,8 +225,9 @@ export class Screens {
         }
         this.show('garage');
         break;
-      case 'paint':
-        if (this.career.choosePaint(btn.dataset.p!)) {
+      case 'style':
+        if (this.career.chooseLook(btn.dataset.s!)) {
+          if (btn.dataset.buy) track('style_bought', { item_id: btn.dataset.s! });
           this.hooks.garageChanged();
           if (btn.dataset.buy) this.hooks.moneySfx();
         }
@@ -458,16 +460,25 @@ export class Screens {
               ${price === null ? `<span class="chip">${t('maxed')}</span>` : `<button class="btn small buy" data-act="upgrade" data-u="${u}" ${c.bank >= price ? '' : 'disabled'}>${money(price)}</button>`}
             </div>`;
         }).join('');
-        const paints = careerConfig.paints
-          .map((p) => {
-            const own = c.owns(p.id);
-            const on = c.paint.id === p.id;
-            const can = own || c.bank >= p.price;
-            return `<button class="paint ${on ? 'on' : ''}" data-act="paint" data-p="${p.id}" ${own ? '' : 'data-buy="1"'} ${can ? '' : 'disabled'}>
-                <span class="swatch" style="background:#${paintColor(p, c.car).toString(16).padStart(6, '0')}"></span>
-                <span class="pname">${t(`paint_${p.id}` as StringKey)}</span>
-                <span class="pprice">${on ? t('equipped') : own ? t('owned') : money(p.price)}</span>
+        // looks of every vehicle, the one in use first; a vehicle's looks unlock once it is bought
+        const order = [c.car.id, ...cars.map((m) => m.id).filter((id) => id !== c.car.id)];
+        const styles = order
+          .map((carId) => {
+            const hasCar = c.ownsCar(carId);
+            const cards = VARIANTS[carId]
+              .map((v) => {
+                const own = c.ownsStyle(v.id);
+                const on = c.car.id === carId && c.look(carId) === v.id;
+                const can = hasCar && (own || c.bank >= v.price);
+                const tint = v.color === null ? '' : ` style="color:#${v.color.toString(16).padStart(6, '0')}"`;
+                return `<button class="paint style ${on ? 'on' : ''}"${tint} data-act="style" data-s="${v.id}" ${own ? '' : 'data-buy="1"'} ${can ? '' : 'disabled'}>
+                ${v.silhouette()}
+                <span class="pname">${t(`style_${v.id}` as StringKey)}</span>
+                <span class="pprice">${on ? t('equipped') : !hasCar ? `🔒 ${money(v.price || carById(carId).price)}` : own ? t('choose') : money(v.price)}</span>
               </button>`;
+              })
+              .join('');
+            return `<div class="look-sec"><h3>${t(`car_${carId}` as StringKey)}${hasCar ? '' : ` <small>${t('lookLocked')}</small>`}</h3><div class="paints styles">${cards}</div></div>`;
           })
           .join('');
         const ads = this.hooks.hasAds();
@@ -502,7 +513,7 @@ export class Screens {
         const tabs: [GarageTab, string][] = [
           ['cars', t('tabCars')],
           ['tuning', t('tabTuning')],
-          ['paint', t('tabPaint')],
+          ['styles', t('tabStyles')],
         ];
         if (items.length) tabs.push(['shop', t('shop')]);
         const body =
@@ -510,8 +521,8 @@ export class Screens {
             ? carRows
             : this.garageTab === 'tuning'
               ? `${ups}<p class="g-hint">${t('tuningFor')}</p>`
-              : this.garageTab === 'paint'
-                ? `<div class="paints">${paints}</div>`
+              : this.garageTab === 'styles'
+                ? `${styles}<p class="g-hint">${t('stylesFor')}</p>`
                 : `<div class="shop">${shop}</div>`;
         const cashAd = ads && this.garageAdsLeft > 0 ? `<button class="btn small ad" data-act="garageCash">▶ +${money(careerConfig.garageAdCash)}</button>` : '';
         this.root.innerHTML = `

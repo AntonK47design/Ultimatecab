@@ -4,6 +4,7 @@ import { Shop } from './Shop';
 import { track } from '../platform/analytics';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import { Lighting } from '../world/Lighting';
 import { audioConfig } from '../config/audio';
 import { cameraConfig } from '../config/camera';
 import { cityConfig } from '../config/city';
@@ -47,7 +48,7 @@ import { Scores, type ScoreEntry } from './Scores';
 import { qualityPixelRatio, settings, vibrate } from './Settings';
 import { Stunts, type StuntEvent } from './Stunts';
 import { Career } from './Career';
-import { careerConfig, paintColor } from '../config/career';
+import { careerConfig } from '../config/career';
 import { districtById, districts, ruleConfig, type District, type DistrictId } from '../config/districts';
 
 /** Car values before garage upgrades. */
@@ -61,9 +62,15 @@ const BRAKE_INPUT: InputState = { ...NO_INPUT, brake: true };
 
 type State = 'menu' | 'playing' | 'paused' | 'ended' | 'transit';
 
+/** `?keepfx`: never lower the effects on a slow frame rate (screenshots on software rendering). */
+const keepFx = new URLSearchParams(location.search).has('keepfx');
+
+
 /** Milestone 2: the core loop – city, passengers with wishes, tips, combo, timer, menus. */
 export class Game {
   private renderer: THREE.WebGLRenderer;
+  private lighting: Lighting;
+  private lookDir = new THREE.Vector3();
   private scene = new THREE.Scene();
   private world: RAPIER.World;
   private events: RAPIER.EventQueue;
@@ -172,10 +179,7 @@ export class Game {
     });
 
     this.scene.fog = new THREE.Fog(palette.skyBottom, gameConfig.fogNear, gameConfig.fogFar);
-    this.scene.add(new THREE.HemisphereLight(palette.skyTop, 0xb08f7a, 2.1));
-    const sun = new THREE.DirectionalLight(0xffdcae, 2.6);
-    sun.position.set(-40, 50, 60); // low golden-hour sun
-    this.scene.add(sun);
+    this.lighting = new Lighting(this.renderer, this.scene);
 
     this.world = new RAPIER.World({ x: 0, y: -vehicleConfig.gravity, z: 0 });
     this.world.timestep = 1 / gameConfig.physicsHz;
@@ -195,6 +199,7 @@ export class Game {
     this.taxi.reset(this.spawn, this.spawnYaw);
     this.chassisHandles = new Set(this.taxi.colliders.map((c) => c.handle));
     this.taxi.onLanding = (vy, air) => this.onLanding(vy, air);
+    this.taxi.onDoorShut = () => this.sfx.pickup();
     this.fx = new DriftEffects(this.scene, this.taxi.wheels.length);
     this.damage = new TaxiDamage(this.taxi.mesh, this.scene);
     this.confetti = new Confetti(this.scene);
@@ -464,7 +469,7 @@ export class Game {
     }, 60);
   }
 
-  /** Garage vehicle, upgrades and paint → car values, body and colour. */
+  /** Garage vehicle, its look and upgrades → car values and body. */
   private applyGarage() {
     const c = this.career;
     const model = c.car;
@@ -479,26 +484,27 @@ export class Game {
     cameraConfig.distance = BASE_CAM.distance * model.camScale;
     cameraConfig.height = BASE_CAM.height * model.camScale;
     cameraConfig.roofHeight = model.id === 'london' ? 1.15 : model.id === 'vespa' ? 0.7 : BASE_CAM.roofHeight;
-    if (this.taxi.model !== model) {
+    const look = c.look(model.id);
+    if (this.taxi.model !== model || this.taxi.look !== look) {
       this.coreObjs?.delete(this.taxi.mesh.root);
-      this.taxi.setModel(model);
+      this.taxi.setModel(model, look);
       this.coreObjs?.add(this.taxi.mesh.root);
       this.damage.bind(this.taxi.mesh, model.bodyHalf);
       this.chassisHandles = new Set(this.taxi.colliders.map((col) => col.handle));
       this.keepBodies.add(this.taxi.body.handle);
     }
     this.taxi.applyMassProperties();
-    this.taxi.mesh.paint.color.setHex(paintColor(c.paint, model));
+    this.taxi.mesh.paint.color.setHex(this.taxi.mesh.paintColor ?? model.color);
     this.applyPerks();
   }
 
-  /** Garage vehicle perks → passenger rules (fare, stop speed, extra time). */
+  /** Garage vehicle perks and the meter upgrade → passenger rules (fare, stop speed, extra time per delivery). */
   private applyPerks() {
     const perks = this.career.car.perks;
     if (!this.passengers) return;
     this.passengers.fareFactor = perks.fare;
     this.passengers.stopSpeed = perks.stopKmh / 3.6;
-    this.passengers.extraTime = perks.deliveryTime;
+    this.passengers.extraTime = perks.deliveryTime + this.career.level('meter') * careerConfig.meterSecondsPerLevel;
   }
 
   start() {
@@ -551,7 +557,7 @@ export class Game {
   /** The district's own rule, shown when a round starts and on arrival in a new district. */
   private showRule(seconds: number) {
     const d = this.career.district;
-    this.hud.toast(`${dname(d)}: ${t(`rule_${d.rule}` as StringKey)}`, 'good', seconds);
+    this.hud.toast(dname(d), 'good', seconds, t(`rule_${d.rule}` as StringKey));
   }
 
   private startRound() {
@@ -559,7 +565,7 @@ export class Game {
     this.resetTaxi();
     this.passengers?.reset(this.taxi.position);
     this.stunts?.reset();
-    this.time = (settings.roundMinutes === 1 ? rules.startTime : settings.roundMinutes * 60) + this.career.level('meter') * careerConfig.meterSecondsPerLevel;
+    this.time = (settings.roundMinutes === 1 ? rules.startTime : settings.roundMinutes * 60);
     this.money = 0;
     this.banked = 0;
     this.roundStats = { jump: 0, drift: 0, nearMiss: 0, cakes: 0, sights: 0, naps: 0 };
@@ -567,6 +573,11 @@ export class Game {
     this.bestTip = 0;
     this.continued = false;
     this.doubled = false;
+    if (this.career.refunded > 0) {
+      // once: earlier paint jobs became cab body styles, their price went back to the bank
+      this.hud.toast(t('paintsRefunded').replace('{n}', money(this.career.refunded)), 'good', 4);
+      this.career.refunded = 0;
+    }
     this.entry = null;
     this.bestBefore = this.scores.best(settings.roundMinutes, this.career.district.id);
     this.combo = 0;
@@ -763,6 +774,7 @@ export class Game {
     fog.near = Math.min(gameConfig.fogNear, far * 0.35);
     this.cam.camera.far = far + 20;
     this.cam.camera.updateProjectionMatrix();
+    this.lighting.setQuality(settings.quality);
   }
 
   private onResize() {
@@ -796,6 +808,7 @@ export class Game {
     const alpha = this.accumulator / step;
 
     this.taxi.render(alpha);
+    this.taxi.updateDoors(frameDt);
     this.track?.sync();
     if (this.city) {
       this.city.props.sync();
@@ -831,6 +844,10 @@ export class Game {
     this.updateMusic();
     this.ambience?.update(frameDt, this.cam.camera.position);
     AudioEngine.instance.updateListener(this.cam.camera);
+    this.cam.camera.getWorldDirection(this.lookDir).setY(0).normalize();
+    this.lighting.update(frameDt, this.taxi.renderPos, this.lookDir);
+    this.city?.cars.cull(this.cam.camera);
+    this.traffic?.cull(this.cam.camera);
     this.renderer.render(this.scene, this.cam.camera);
     this.updateResolution(frameDt);
     this.speedo.update(this.taxi.forwardSpeed, this.taxi.gearbox.rpm, this.taxi.gearbox.label);
@@ -1123,7 +1140,7 @@ export class Game {
   }
 
   private onBoard(r: Ride) {
-    this.sfx.pickup();
+    if (!this.taxi.hasDoors) this.sfx.pickup(); // with doors: the door sound plays when it shuts
     this.say('hail', r);
     setTimeout(() => this.say('destination', r), 650);
     this.hud.showCard(r.look, r.wish, r.dest.address);
@@ -1260,7 +1277,10 @@ export class Game {
       this.fastTime += dt;
       this.slowTime = 0;
     }
-    if (this.slowTime > 3 && this.pixelRatio > min && this.resLock <= 0) {
+    if (this.slowTime > 3 && this.pixelRatio <= min && this.state === 'playing' && !keepFx && this.lighting.degrade()) {
+      // resolution can't go lower: take the shadows a step down instead
+      this.slowTime = 0;
+    } else if (this.slowTime > 3 && this.pixelRatio > min && this.resLock <= 0) {
       this.resCheck = { t: 3, fps: this.fpsSmoothed, ratio: this.pixelRatio };
       this.pixelRatio = Math.max(min, this.pixelRatio - 0.25);
       this.renderer.setPixelRatio(this.pixelRatio);

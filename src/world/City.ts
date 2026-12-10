@@ -4,6 +4,7 @@ import { rules } from '../config/rules';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import { cityConfig as cfg, cityPitch as P } from '../config/city';
 import { palette } from '../config/palette';
+import { facadeMaterial, glassMaterial } from './facadeTex';
 import { Merger, rng } from './Merger';
 import { ParkedCars } from './ParkedCars';
 import { CityDecor } from './CityDecor';
@@ -191,10 +192,10 @@ export class City {
     // facades on the block perimeter face a street: dress them up
     const edge = cfg.blockSize / 2 - cfg.sidewalkWidth - 0.05;
     const ts = this.lot.ts ? { x: this.timesSquare.x, z: this.timesSquare.z } : null;
-    if (x1 >= this.lot.cx + edge) this.decor.facade({ n: [1, 0], c: x1, t0: z0, t1: z1, y0, h, glass }, ts);
-    if (x0 <= this.lot.cx - edge) this.decor.facade({ n: [-1, 0], c: x0, t0: z0, t1: z1, y0, h, glass }, ts);
-    if (z1 >= this.lot.cz + edge) this.decor.facade({ n: [0, 1], c: z1, t0: x0, t1: x1, y0, h, glass }, ts);
-    if (z0 <= this.lot.cz - edge) this.decor.facade({ n: [0, -1], c: z0, t0: x0, t1: x1, y0, h, glass }, ts);
+    if (x1 >= this.lot.cx + edge) this.decor.facade({ n: [1, 0], c: x1, t0: z0, t1: z1, y0, h, glass, color }, ts);
+    if (x0 <= this.lot.cx - edge) this.decor.facade({ n: [-1, 0], c: x0, t0: z0, t1: z1, y0, h, glass, color }, ts);
+    if (z1 >= this.lot.cz + edge) this.decor.facade({ n: [0, 1], c: z1, t0: x0, t1: x1, y0, h, glass, color }, ts);
+    if (z0 <= this.lot.cz - edge) this.decor.facade({ n: [0, -1], c: z0, t0: x0, t1: x1, y0, h, glass, color }, ts);
   }
 
   private pickBuildingColor() {
@@ -338,9 +339,8 @@ export class City {
     // build meshes (one per render chunk and material)
     this.decor.build(this.scene); // before the static layer: decor adds its metal parts to it
     this.scene.add(this.staticM.buildChunks(flat));
-    const facade = new THREE.MeshLambertMaterial({ vertexColors: true, map: windowTexture() });
-    this.scene.add(this.buildingM.buildChunks(facade));
-    this.scene.add(this.glassM.buildChunks(new THREE.MeshPhongMaterial({ vertexColors: true, map: glassTexture(), specular: 0x8899aa, shininess: 70 })));
+    this.scene.add(this.buildingM.buildChunks(facadeMaterial()));
+    this.scene.add(this.glassM.buildChunks(glassMaterial(palette.skyTop, palette.skyBottom)));
     this.scene.add(this.glowM.buildChunks(new THREE.MeshBasicMaterial({ vertexColors: true })));
     this.cars.finish();
   }
@@ -1042,55 +1042,4 @@ export class City {
   }
 }
 
-/** One window cell (3.2 m × 3.6 m): plain wall margin, window pane with a light/dark split. */
-function windowTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#ffffff';
-  g.fillRect(0, 0, 64, 64);
-  g.fillStyle = '#5d6577';
-  g.fillRect(12, 14, 40, 36);
-  g.fillStyle = '#8f9bb0';
-  g.fillRect(12, 14, 40, 12);
-  g.fillStyle = '#e9e4dc';
-  g.fillRect(10, 50, 44, 4);
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.magFilter = THREE.NearestFilter;
-  tex.anisotropy = 4;
-  return tex;
-}
 
-/** Curtain wall cell (3.2 m × 3.6 m): bluish glass with a sky reflection, thin mullions, a spandrel band. */
-function glassTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d')!;
-  const l = g.createLinearGradient(0, 0, 0, 64);
-  l.addColorStop(0, '#e9f3fb');
-  l.addColorStop(0.55, '#9fb9cf');
-  l.addColorStop(1, '#7d96ad');
-  g.fillStyle = l;
-  g.fillRect(0, 0, 64, 64);
-  g.fillStyle = 'rgba(255,255,255,0.35)';
-  g.beginPath();
-  g.moveTo(10, 0);
-  g.lineTo(26, 0);
-  g.lineTo(6, 52);
-  g.lineTo(0, 52);
-  g.fill();
-  g.fillStyle = '#5c6878';
-  g.fillRect(0, 52, 64, 12);
-  g.fillStyle = '#d7dde4';
-  g.fillRect(0, 0, 2, 64);
-  g.fillRect(31, 0, 2, 52);
-  g.fillRect(0, 51, 64, 2);
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.magFilter = THREE.NearestFilter;
-  tex.anisotropy = 4;
-  return tex;
-}
