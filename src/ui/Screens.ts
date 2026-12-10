@@ -608,16 +608,19 @@ export class Screens {
     this.fit();
   }
 
-  /** Menus never scroll: content that is too tall or wide for the screen is zoomed down to fit. */
+  /** Menus never scroll: a panel too tall or wide for the screen is zoomed down to fit. */
   fit() {
     const kids = [...this.root.children].filter((k) => !/absolute|fixed/.test(getComputedStyle(k).position)) as HTMLElement[];
     for (const k of kids) k.style.zoom = '';
-    if (this.root.classList.contains('hidden')) return;
-    for (let i = 0; i < 3; i++) {
-      const r = this.root;
-      const f = Math.min(r.clientHeight / r.scrollHeight, r.clientWidth / r.scrollWidth);
-      if (f >= 0.999) break;
-      for (const k of kids) k.style.zoom = String((Number(k.style.zoom) || 1) * f * 0.98);
+    if (this.root.classList.contains('hidden') || !kids.length) return;
+    const cs = getComputedStyle(this.root);
+    const availH = this.root.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    const availW = this.root.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    // measured per panel: a centred panel overflows up and down, which scrollHeight does not see
+    for (const k of kids) {
+      const r = k.getBoundingClientRect();
+      const f = Math.min(availH / r.height, availW / r.width);
+      if (f < 1) k.style.zoom = String(Math.max(0.4, f * 0.98));
     }
   }
 

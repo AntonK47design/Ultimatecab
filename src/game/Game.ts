@@ -260,6 +260,10 @@ export class Game {
     };
 
     platform.onPauseChange((p) => this.setPlatformPaused(p));
+    // tab or app hidden mid-round: open the pause screen
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && this.state === 'playing') this.togglePause();
+    });
     // platform audio state: apply the current value at startup, then follow its events
     AudioEngine.instance.setPaused('platform-mute', !platform.audioEnabled);
     platform.onAudioChange((on) => AudioEngine.instance.setPaused('platform-mute', !on));
@@ -721,6 +725,8 @@ export class Game {
   }
 
   private setPlatformPaused(p: boolean) {
+    // a round paused by the platform comes back on the pause screen, the player resumes it
+    if (p && this.state === 'playing') this.togglePause();
     this.platformPaused = p;
     // no input during ads / platform pause, and nothing stays held down afterwards
     this.input.reset();
