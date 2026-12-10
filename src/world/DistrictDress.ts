@@ -4,7 +4,7 @@ import { cityConfig as cfg } from '../config/city';
 import type { District, Theme } from '../config/districts';
 import type { Merger } from './Merger';
 import type { ImpactMaterial } from './physics';
-import type { LampStyle } from './Props';
+import type { LampStyle, MastKind } from './Props';
 
 export interface DressApi {
   district: District;
@@ -19,6 +19,8 @@ export interface DressApi {
   piece(w: number, h: number, d: number, x: number, y: number, z: number, color: number, yaw?: number, pitch?: number, roll?: number): void;
   /** a street lamp that snaps off when hit fast (see Props.lamp) */
   lamp(style: LampStyle, x: number, y: number, z: number, rotY?: number): void;
+  /** a pole that snaps off when hit fast, see Props.mast */
+  mast(kind: MastKind, x: number, y: number, z: number, rotY?: number): void;
   half: number;
   ring: number;
 }
@@ -114,10 +116,7 @@ export class DistrictDress {
     const { staticM: S, glowM: L } = this.a;
     const base = cfg.sidewalkHeight;
     if (poles) {
-      for (const [x, z] of [[x0, z0], [x1, z1]]) {
-        S.add(new THREE.CylinderGeometry(0.08, 0.1, y + 0.4, 6), 0x2a2830, at(x, base + (y + 0.4) / 2, z));
-        this.a.cyl((y + 0.4) / 2, 0.12, x, base + (y + 0.4) / 2, z, 'metal');
-      }
+      for (const [x, z] of [[x0, z0], [x1, z1]]) this.a.mast('stringpole', x, base, z); // 6.6 m, fits y = 6.2
     }
     const len = Math.hypot(x1 - x0, z1 - z0);
     const n = Math.max(4, Math.round(len / 0.9));
@@ -168,18 +167,14 @@ export class DistrictDress {
 
   /** Harbor: tall flag poles with pennants on the four corners of the centre crossing. */
   private partyFlags() {
-    const { staticM: S } = this.a;
     const y = cfg.sidewalkHeight;
     const e = cfg.roadWidth / 2 + 1.2;
-    const cols = [0xff3d7f, 0x1fd1c1, 0xffc21a, 0x6a5acd];
     let k = 0;
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
         const x = sx * e;
         const z = sz * e;
-        S.add(new THREE.CylinderGeometry(0.08, 0.12, 11, 6), 0xd9d4c7, at(x, y + 5.5, z));
-        S.box(2.6, 1.5, 0.06, x + sx * 1.35, y + 10, z, cols[k++ % cols.length]);
-        this.a.cyl(5.5, 0.14, x, y + 5.5, z, 'metal');
+        this.a.mast(`flag-${k++ % 4}` as MastKind, x, y, z, sx > 0 ? 0 : Math.PI);
       }
     }
   }
