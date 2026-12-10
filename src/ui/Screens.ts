@@ -7,7 +7,7 @@ import { rules } from '../config/rules';
 import { careerConfig, MAX_LEVEL, UPGRADES, type UpgradeId } from '../config/career';
 import { VARIANTS } from '../vehicle/variants';
 import { districts, type District, type DistrictId } from '../config/districts';
-import { cars, type CarId } from '../config/cars';
+import { carById, cars, type CarId } from '../config/cars';
 import { saveSettings, settings, type Quality } from '../game/Settings';
 import { dname, lang, money, t, type StringKey } from './i18n';
 import { el } from './Overlay';
@@ -474,7 +474,7 @@ export class Screens {
                 return `<button class="paint style ${on ? 'on' : ''}"${tint} data-act="style" data-s="${v.id}" ${own ? '' : 'data-buy="1"'} ${can ? '' : 'disabled'}>
                 ${v.silhouette()}
                 <span class="pname">${t(`style_${v.id}` as StringKey)}</span>
-                <span class="pprice">${on ? t('equipped') : !hasCar ? '🔒' : own ? t('choose') : money(v.price)}</span>
+                <span class="pprice">${on ? t('equipped') : !hasCar ? `🔒 ${money(v.price || carById(carId).price)}` : own ? t('choose') : money(v.price)}</span>
               </button>`;
               })
               .join('');
