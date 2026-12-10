@@ -62,8 +62,14 @@ export class Merger {
         // roof: a plain texel at the cell corner; v < 0 also tells the facade shader "no window"
         u = 0.03;
         v = -0.97;
-      } else if (nx > 0.5) {
+      } else if (nx > 0.995) {
         u = p.getZ(i) / 3.2;
+        v = p.getY(i) / 3.6;
+      } else if (nx > 0.005) {
+        // a wall at an angle: metres along the wall
+        const nz = nrm.getZ(i);
+        const l = Math.hypot(nrm.getX(i), nz) || 1;
+        u = (p.getX(i) * -nz + p.getZ(i) * nrm.getX(i)) / l / 3.2;
         v = p.getY(i) / 3.6;
       } else {
         u = p.getX(i) / 3.2;

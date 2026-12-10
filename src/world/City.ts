@@ -14,9 +14,20 @@ import { dname } from '../ui/i18n';
 import { GROUP_STATIC, tagCollider, type ImpactMaterial, type Surface } from './physics';
 import { Props } from './Props';
 import { bendConfig, bump, overpassConfig as OP, overpassProfile, RoadLayout, roundaboutConfig as RB, type Overpass, type RoadSeg } from './RoadFeatures';
-import { RoadNet } from './RoadNet';
+import { insetPolygon, RoadNet, type NetBlock } from './RoadNet';
 import { districts, type District, type DistrictId } from '../config/districts';
 
+
+function pointInPoly(poly: THREE.Vector2[], x: number, z: number) {
+  let r = false;
+  for (let k = 0, j = poly.length - 1; k < poly.length; j = k++) {
+    const a = poly[k];
+    const b = poly[j];
+    if (a.y > z !== b.y > z && x < ((b.x - a.x) * (z - a.y)) / (b.y - a.y) + a.x) r = !r;
+  }
+  return r;
+}
+const areaOf = (poly: THREE.Vector2[]) => poly.reduce((s, p, k) => s + p.x * poly[(k + 1) % poly.length].y - poly[(k + 1) % poly.length].x * p.y, 0) / 2;
 
 const has = (list: [number, number][], i: number, j: number) => list.some(([a, b]) => a === i && b === j);
 
@@ -221,11 +232,7 @@ export class City {
 
   // ---------------------------------------------------------------- layout
   private build() {
-    const n = cfg.blocks;
     const half = this.half;
-    const sw = cfg.sidewalkWidth;
-    const sh = cfg.sidewalkHeight;
-    const B = cfg.blockSize;
 
     // ground (the district's road surface) – covers city plus backdrop ring
     const G = half * 2 + 120;
@@ -233,27 +240,23 @@ export class City {
     this.scene.add(this.dress.ground(G));
     this.boxCollider(G, 1, G, 0, -0.5, 0, 'concrete', this.district.road);
 
-    // road markings: dashed centre lines and crosswalks
-    for (let k = 0; k <= n; k++) {
-      const c = this.roadCoord(k);
-      for (let i = 0; i < n; i++) {
-        const a = this.roadCoord(i) + cfg.roadWidth / 2 + 4;
-        const b = this.roadCoord(i + 1) - cfg.roadWidth / 2 - 4;
-        for (let t = a; t < b; t += 6) {
-          this.dash('z', k, i, c, t + 1.5);
-          this.dash('x', k, i, c, t + 1.5);
+    // road markings: dashed centre lines and crosswalks, along every road of the network
+    const net = this.net;
+    const pt = new THREE.Vector2();
+    const dir = new THREE.Vector2();
+    for (const e of net.edges) {
+      const s0 = net.nodes[e.a].r;
+      const s1 = e.len - net.nodes[e.b].r;
+      if (!e.median) {
+        for (let t = s0 + 4; t < s1 - 4; t += 6) {
+          net.at(e, t + 1.5, pt, dir);
+          this.staticM.box(0.2, 0.02, 3, pt.x, 0.01, pt.y, palette.line, Math.atan2(dir.x, dir.y));
         }
       }
-      // crosswalk stripes on every approach to the intersections
-      for (let j = 0; j <= n; j++) {
-        const o = this.roadCoord(j);
-        for (let s = -5; s <= 5; s += 1.4) {
-          for (const side of [-1, 1]) {
-            const d = cfg.roadWidth / 2 + 1.4;
-            this.staticM.box(0.7, 0.02, 2.2, c + s, 0.012, o + side * d, palette.line);
-            this.staticM.box(2.2, 0.02, 0.7, o + side * d, 0.012, c + s, palette.line);
-          }
-        }
+      // crosswalk stripes across both ends
+      for (const end of [s0 + 1.4, s1 - 1.4]) {
+        net.at(e, end, pt, dir);
+        for (let l = -5; l <= 5; l += 1.4) this.staticM.box(0.7, 0.02, 2.2, pt.x - dir.y * l, 0.012, pt.y + dir.x * l, palette.line, Math.atan2(dir.x, dir.y));
       }
     }
 
@@ -261,42 +264,9 @@ export class City {
     for (const m of this.roads.medians) this.buildMedian(m);
 
     // blocks
-    for (let i = 0; i < n; i++) {
-      for (let j = 0; j < n; j++) {
-        const cx = this.blockCenter(i);
-        const cz = this.blockCenter(j);
-        const D = this.district;
-        const isPark = has(D.parkBlocks, i, j);
-        const isPlaza = has(D.plazaBlocks, i, j);
-        const isSite = has(D.constructionBlocks, i, j);
-        const isYard = has(D.yardBlocks, i, j);
-        const surface: Surface = isPark ? 'grass' : 'cobble';
-        const slabColor = isPark ? palette.grass : isPlaza ? 0xcbbba5 : isYard ? 0x9a948c : 0xb9b2aa;
-        if (isPark || isPlaza) this.parkSpots.push(new THREE.Vector3(cx, 0, cz));
-        if (isSite || isYard) this.constructionSpots.push(new THREE.Vector3(cx, 0, cz));
-        // sidewalk slab = curb (rounded corners at some crossings)
-        const corners = this.roads.blockCorners(i, j);
-        if (corners.some((r) => r > 0)) this.roundedSlab(cx, cz, corners, slabColor, surface);
-        else this.staticM.box(B, sh, B, cx, sh / 2, cz, slabColor);
-        if (isPark) {
-          // paved rim around the park
-          for (const [w, d, ox, oz] of [[B, sw, 0, -(B - sw) / 2], [B, sw, 0, (B - sw) / 2], [sw, B, -(B - sw) / 2, 0], [sw, B, (B - sw) / 2, 0]]) {
-            this.staticM.box(w, 0.02, d, cx + ox, sh + 0.01, cz + oz, 0xb9b2aa);
-          }
-        }
-        if (!corners.some((r) => r > 0)) this.boxCollider(B, sh, B, cx, sh / 2, cz, 'concrete', surface);
-
-        if (isPark) this.buildPark(cx, cz);
-        else if (isPlaza) this.buildPlaza(cx, cz);
-        else if (isSite) this.buildSite(cx, cz);
-        else if (isYard) this.buildYard(cx, cz);
-        else if (i === D.landmarkBlock[0] && j === D.landmarkBlock[1]) this.buildLandmark(cx, cz);
-        else this.buildLot(cx, cz);
-
-        this.addSpawnPoints(i, j, cx, cz);
-        this.addStreetFurniture(cx, cz, isPark);
-        if (!isPark && !isYard) this.addStreetTrees(cx, cz);
-      }
+    for (const b of net.blocks) {
+      if (b.cell) this.gridBlock(b.cell[0], b.cell[1]);
+      else this.polyBlock(b);
     }
 
     for (const [i, j] of this.roads.roundabouts) this.buildRoundabout(this.roadCoord(i), this.roadCoord(j));
@@ -308,19 +278,19 @@ export class City {
     }
 
     // parked cars along the curbs
-    for (let k = 0; k <= n; k++) {
-      const c = this.roadCoord(k);
-      for (let i = 0; i < n; i++) {
-        const a = this.roadCoord(i) + cfg.roadWidth / 2 + 7;
-        const b = this.roadCoord(i + 1) - cfg.roadWidth / 2 - 7;
-        for (let t = a; t < b; t += 6.5) {
-          for (const side of [-1, 1]) {
-            const off = side * (cfg.roadWidth / 2 - 1.15);
-            const pc = this.district.parkedCarChance;
-            const free = (road: 'x' | 'z') => !this.roads.hasMedian(road, k, i);
-            if (this.rand() < pc && k !== this.district.elevatedAvenue && !this.roads.onOverpass(c + off, t) && free('z')) this.cars.add(c + off, t, side > 0 ? Math.PI : 0, this.rand());
-            if (this.rand() < pc && !this.roads.onOverpass(t, c + off) && free('x')) this.cars.add(t, c + off, side > 0 ? Math.PI / 2 : -Math.PI / 2, this.rand());
-          }
+    const pc = this.district.parkedCarChance;
+    const ea = this.district.elevatedAvenue;
+    for (const e of net.edges) {
+      if (e.median) continue;
+      const s1 = e.len - net.nodes[e.b].r - 7;
+      for (let t = net.nodes[e.a].r + 7; t < s1; t += 6.5) {
+        net.at(e, t, pt, dir);
+        if (ea >= 0 && Math.abs(dir.x) < 0.1 && Math.abs(pt.x - this.roadCoord(ea)) < 1) continue; // under the elevated railway
+        for (const side of [-1, 1]) {
+          const off = side * (e.width / 2 - 1.15);
+          const x = pt.x - dir.y * off;
+          const z = pt.y + dir.x * off;
+          if (this.rand() < pc && !this.roads.onOverpass(x, z)) this.cars.add(x, z, Math.atan2(dir.x, dir.y) + (side > 0 ? 0 : Math.PI), this.rand());
         }
       }
     }
@@ -357,6 +327,272 @@ export class City {
     this.scene.add(this.glassM.buildChunks(glassMaterial(palette.skyTop, palette.skyBottom)));
     this.scene.add(this.glowM.buildChunks(new THREE.MeshBasicMaterial({ vertexColors: true })));
     this.cars.finish();
+  }
+
+  // ------------------------------------------------------------ polygon blocks
+  /** Flat solid from a ground outline (any simple polygon): mesh and a trimesh collider. */
+  private slab(poly: THREE.Vector2[], y0: number, h: number, color: number, surface?: Surface) {
+    const shape = new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, p.y)));
+    // shape (x, z) → extruded along +z, turned so the extrusion points down
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false }).rotateX(Math.PI / 2).translate(0, y0 + h, 0);
+    const pos = geo.getAttribute('position');
+    const verts = new Float32Array(pos.array as ArrayLike<number>);
+    const idx = new Uint32Array(pos.count).map((_, k) => k);
+    this.staticM.add(geo, color);
+    if (surface === undefined) return;
+    const c = this.world.createCollider(RAPIER.ColliderDesc.trimesh(verts, idx).setCollisionGroups(GROUP_STATIC).setFriction(0.7), this.staticBody(0, 0, 0));
+    tagCollider(c, { material: 'concrete', surface });
+  }
+
+  /** Does a square of half size h round (x, z) fit inside the polygon? */
+  private fits(poly: THREE.Vector2[], x: number, z: number, h: number) {
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([a, b]) => pointInPoly(poly, x + a * h, z + b * h));
+  }
+
+  /** A block of any shape (from a non-grid road network). */
+  private polyBlock(b: NetBlock) {
+    const sh = cfg.sidewalkHeight;
+    const sw = cfg.sidewalkWidth;
+    const c = new THREE.Vector2();
+    b.poly.forEach((p) => c.add(p));
+    c.divideScalar(b.poly.length);
+    const kind = b.kind;
+    const isPark = kind === 'park';
+    const slabColor = isPark ? 0xb9b2aa : kind === 'plaza' || kind === 'landmark' ? 0xcbbba5 : kind === 'yard' ? 0x9a948c : 0xb9b2aa;
+    this.slab(b.poly, 0, sh, slabColor, isPark ? 'grass' : 'cobble');
+    const inner = insetPolygon(b.poly, sw);
+    if (isPark || kind === 'plaza' || kind === 'landmark') this.parkSpots.push(new THREE.Vector3(c.x, 0, c.y));
+    if (kind === 'site' || kind === 'yard') this.constructionSpots.push(new THREE.Vector3(c.x, 0, c.y));
+    const big = this.fits(inner, c.x, c.y, cfg.blockSize / 2 - sw - 0.5);
+    if (isPark) {
+      this.slab(inner, sh, 0.02, palette.grass);
+      if (big) this.buildPark(c.x, c.y);
+      this.scatterTrees(inner, big ? 8 : 0, Math.floor(Math.abs(areaOf(inner)) / 90));
+    } else if (kind === 'landmark' && big) {
+      this.lot = { cx: c.x, cz: c.y, ts: false };
+      this.buildLandmark(c.x, c.y);
+    } else if (kind !== 'lot') {
+      if (big) this.buildPlaza(c.x, c.y);
+      else this.scatterTrees(inner, 0, Math.floor(Math.abs(areaOf(inner)) / 260));
+    } else this.polyLot(inner, c);
+    this.polyEdges(b, c, isPark || kind === 'yard');
+  }
+
+  /** Trees at random points inside a polygon (none within `clear` m of its centre). */
+  private scatterTrees(poly: THREE.Vector2[], clear: number, count: number) {
+    const y = cfg.sidewalkHeight;
+    const xs = poly.map((p) => p.x);
+    const zs = poly.map((p) => p.y);
+    const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+    const cx = (x0 + x1) / 2;
+    const cz = (z0 + z1) / 2;
+    for (let k = 0, tries = 0; k < count && tries < count * 20; tries++) {
+      const x = x0 + this.rand() * (x1 - x0);
+      const z = z0 + this.rand() * (z1 - z0);
+      if (!this.fits(poly, x, z, 1.8) || Math.hypot(x - cx, z - cz) < clear) continue;
+      k++;
+      const s = 0.8 + this.rand() * 0.5;
+      const at = (h: number) => new THREE.Matrix4().makeTranslation(x, y + h, z);
+      this.staticM.add(new THREE.CylinderGeometry(0.2 * s, 0.28 * s, 1.6 * s, 5), 0x7a5a3e, at(0.8 * s));
+      this.staticM.add(new THREE.ConeGeometry(1.6 * s, 3.2 * s, 6), 0x4f9a48, at(2.9 * s));
+      this.staticM.add(new THREE.ConeGeometry(1.2 * s, 2.4 * s, 6), 0x5fae52, at(4.1 * s));
+      const col = this.world.createCollider(RAPIER.ColliderDesc.cylinder(0.9 * s, 0.3 * s).setCollisionGroups(GROUP_STATIC), this.staticBody(x, y + 0.9 * s, z));
+      tagCollider(col, { material: 'wood' });
+    }
+  }
+
+  /**
+   * Buildings on a lot of any shape: a grid of plots lined up with its longest side (flush with that
+   * street), plots only where they fit, each row split into buildings of one to three plots.
+   */
+  private polyLot(foot: THREE.Vector2[], c: THREE.Vector2) {
+    const D = this.district;
+    let o = foot[0];
+    let ang = 0;
+    let best = 0;
+    foot.forEach((p, k) => {
+      const q = foot[(k + 1) % foot.length];
+      const l = p.distanceTo(q);
+      if (l > best) {
+        best = l;
+        o = p;
+        ang = Math.atan2(q.y - p.y, q.x - p.x);
+      }
+    });
+    const cs = Math.cos(ang);
+    const sn = Math.sin(ang);
+    let local = foot.map((p) => new THREE.Vector2((p.x - o.x) * cs + (p.y - o.y) * sn, -(p.x - o.x) * sn + (p.y - o.y) * cs));
+    const flip = local.reduce((a, p) => a + p.y, 0) < 0 ? -1 : 1;
+    local = local.map((p) => new THREE.Vector2(p.x, p.y * flip));
+    const toWorld = (u: number, v: number) => new THREE.Vector2(o.x + u * cs - v * flip * sn, o.y + u * sn + v * flip * cs);
+    const us = local.map((p) => p.x);
+    const vs = local.map((p) => p.y);
+    const [u0, u1, v0, v1] = [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)];
+    const nu = Math.max(1, Math.round((u1 - u0) / 10));
+    const nv = Math.max(1, Math.round((v1 - v0) / 12));
+    const cu = (u1 - u0) / nu;
+    const cv = (v1 - v0) / nv;
+    const ok = (iu: number, iv: number) => {
+      const a = u0 + iu * cu;
+      const b = v0 + iv * cv;
+      return [[a + 0.05, b + 0.05], [a + cu - 0.05, b + 0.05], [a + cu - 0.05, b + cv - 0.05], [a + 0.05, b + cv - 0.05]].every(([x, y]) => pointInPoly(local, x, y));
+    };
+    const centre = Math.max(0, 1 - c.length() / (this.half * 0.95));
+    const H = () => D.minHeight + Math.pow(this.rand(), 1.4) * (D.maxHeight - D.minHeight) + centre * centre * D.centreBoost * (0.4 + this.rand() * 0.6);
+    const gap = 0.2;
+    for (let iv = 0; iv < nv; iv++) {
+      let iu = 0;
+      while (iu < nu) {
+        if (!ok(iu, iv)) {
+          iu++;
+          continue;
+        }
+        let run = 1;
+        const want = 1 + Math.floor(this.rand() * 3);
+        while (run < want && iu + run < nu && ok(iu + run, iv)) run++;
+        const ua = u0 + iu * cu + gap;
+        const ub = u0 + (iu + run) * cu - gap;
+        const va = v0 + iv * cv + gap;
+        const vb = v0 + (iv + 1) * cv - gap;
+        const m = toWorld((ua + ub) / 2, (va + vb) / 2);
+        this.orientedBuilding(m.x, m.y, ub - ua, vb - va, -ang, H(), this.pickBuildingColor());
+        iu += run;
+      }
+    }
+  }
+
+  /** A building turned by rotY (no facade dressing: that is laid out along the grid axes). */
+  private orientedBuilding(cx: number, cz: number, w: number, d: number, rotY: number, h: number, color: number) {
+    const y0 = cfg.sidewalkHeight;
+    const glass = color === palette.glass || this.district.glassColors.includes(color);
+    const body = glass && this.district.glassColors.length ? this.glassM : this.buildingM;
+    body.box(w, h, d, cx, y0 + h / 2, cz, color, rotY);
+    const roof = new THREE.Color(color).multiplyScalar(0.8);
+    this.staticM.box(w + 0.3, 0.5, d + 0.3, cx, y0 + h + 0.1, cz, roof, rotY);
+    const s = Math.min(w, d) * 0.8;
+    this.dress.roof(cx, cz, s, s, y0 + h + 0.35, h, color);
+    if (h < 26 && w > 7 && d > 7 && this.rand() < this.district.waterTanks) this.waterTank(cx, y0 + h + 0.35, cz);
+    this.boxCollider(w, h, d, cx, y0 + h / 2, cz, 'concrete', undefined, rotY);
+  }
+
+  /** Along every curb of a polygon block: passenger stops, street trees, lamps, a hydrant. */
+  private polyEdges(b: NetBlock, c: THREE.Vector2, noTrees: boolean) {
+    const y = cfg.sidewalkHeight;
+    const poly = b.poly;
+    const net = this.net;
+    const p = new THREE.Vector2();
+    const dist = (e: (typeof net.edges)[number], x: number, z: number) => {
+      let m = Infinity;
+      for (let k = 0; k < e.pts.length - 1; k++) {
+        const a = e.pts[k];
+        const q = e.pts[k + 1];
+        const ex = q.x - a.x;
+        const ez = q.y - a.y;
+        const t = Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.y) * ez) / (ex * ex + ez * ez || 1)));
+        m = Math.min(m, Math.hypot(x - a.x - ex * t, z - a.y - ez * t));
+      }
+      return m;
+    };
+    const nearest = (x: number, z: number, not = '') => {
+      let best = '';
+      let bd = Infinity;
+      for (const e of net.edges) {
+        if (!e.name || e.name === not) continue;
+        const d = dist(e, x, z);
+        if (d < bd) {
+          bd = d;
+          best = e.name;
+        }
+      }
+      return best;
+    };
+    let hydrant = this.rand() < 0.5;
+    poly.forEach((a, k) => {
+      const q = poly[(k + 1) % poly.length];
+      const L = a.distanceTo(q);
+      if (L < 8) return;
+      const t = new THREE.Vector2().subVectors(q, a).divideScalar(L);
+      // outward: away from the block centre
+      const out = new THREE.Vector2(-t.y, t.x);
+      if (out.dot(p.subVectors(a, c)) < 0) out.negate();
+      const along = (s: number, inward: number) => new THREE.Vector2(a.x + t.x * s - out.x * inward, a.y + t.y * s - out.y * inward);
+      // passenger stops
+      const n = Math.max(1, Math.floor(L / 18));
+      for (let i = 0; i < n; i++) {
+        const sp = along((L * (i + 0.5)) / n, 1.4);
+        const street = nearest(sp.x + out.x * 6, sp.y + out.y * 6);
+        const cross = nearest(sp.x, sp.y, street);
+        this.spawnPoints.push({ pos: new THREE.Vector3(sp.x, y, sp.y), out: new THREE.Vector3(out.x, 0, out.y), block: [1000 + b.id, 0], address: cross ? `${street} & ${cross}` : street });
+      }
+      // street trees every 9 m, not at the corners
+      const pt = this.district.streetTrees;
+      if (!noTrees && pt > 0) {
+        for (let s = 4.5; s < L - 4.5; s += 9) {
+          if (this.rand() >= pt) continue;
+          const tp = along(s, 0.9);
+          this.streetTree(tp.x, tp.y);
+        }
+      }
+      const lp = along(Math.min(5, L / 2), 0.55);
+      this.dress.lamp(lp.x, lp.y, Math.sign(out.x) || 1);
+      if (hydrant && L > 20) {
+        const hp = along(L * (0.3 + this.rand() * 0.4), 0.7);
+        this.props.hydrant(hp.x, hp.y, y);
+        hydrant = false;
+      }
+    });
+  }
+
+  /** A street tree on the sidewalk at (x, z). */
+  private streetTree(x: number, z: number) {
+    const y = cfg.sidewalkHeight;
+    const s = 0.85 + this.rand() * 0.35;
+    const leaves = this.district.treeColors;
+    const leaf = leaves[Math.floor(this.rand() * leaves.length)];
+    this.staticM.add(new THREE.CylinderGeometry(0.16 * s, 0.22 * s, 2.6 * s, 5), 0x6e5038, new THREE.Matrix4().makeTranslation(x, y + 1.3 * s, z));
+    this.staticM.add(new THREE.IcosahedronGeometry(1.7 * s, 0), leaf, new THREE.Matrix4().makeTranslation(x, y + 3.6 * s, z));
+    const col = this.world.createCollider(RAPIER.ColliderDesc.cylinder(1.3 * s, 0.25).setCollisionGroups(GROUP_STATIC), this.staticBody(x, y + 1.3 * s, z));
+    tagCollider(col, { material: 'wood' });
+  }
+
+  /** A square block of the classic grid (cell i, j). */
+  private gridBlock(i: number, j: number) {
+    const sw = cfg.sidewalkWidth;
+    const sh = cfg.sidewalkHeight;
+    const B = cfg.blockSize;
+    const cx = this.blockCenter(i);
+    const cz = this.blockCenter(j);
+    const D = this.district;
+    const isPark = has(D.parkBlocks, i, j);
+    const isPlaza = has(D.plazaBlocks, i, j);
+    const isSite = has(D.constructionBlocks, i, j);
+    const isYard = has(D.yardBlocks, i, j);
+    const surface: Surface = isPark ? 'grass' : 'cobble';
+    const slabColor = isPark ? palette.grass : isPlaza ? 0xcbbba5 : isYard ? 0x9a948c : 0xb9b2aa;
+    if (isPark || isPlaza) this.parkSpots.push(new THREE.Vector3(cx, 0, cz));
+    if (isSite || isYard) this.constructionSpots.push(new THREE.Vector3(cx, 0, cz));
+    // sidewalk slab = curb (rounded corners at some crossings)
+    const corners = this.roads.blockCorners(i, j);
+    if (corners.some((r) => r > 0)) this.roundedSlab(cx, cz, corners, slabColor, surface);
+    else this.staticM.box(B, sh, B, cx, sh / 2, cz, slabColor);
+    if (isPark) {
+      // paved rim around the park
+      for (const [w, d, ox, oz] of [[B, sw, 0, -(B - sw) / 2], [B, sw, 0, (B - sw) / 2], [sw, B, -(B - sw) / 2, 0], [sw, B, (B - sw) / 2, 0]]) {
+        this.staticM.box(w, 0.02, d, cx + ox, sh + 0.01, cz + oz, 0xb9b2aa);
+      }
+    }
+    if (!corners.some((r) => r > 0)) this.boxCollider(B, sh, B, cx, sh / 2, cz, 'concrete', surface);
+
+    if (isPark) this.buildPark(cx, cz);
+    else if (isPlaza) this.buildPlaza(cx, cz);
+    else if (isSite) this.buildSite(cx, cz);
+    else if (isYard) this.buildYard(cx, cz);
+    else if (i === D.landmarkBlock[0] && j === D.landmarkBlock[1]) this.buildLandmark(cx, cz);
+    else this.buildLot(cx, cz);
+
+    this.addSpawnPoints(i, j, cx, cz);
+    this.addStreetFurniture(cx, cz, isPark);
+    if (!isPark && !isYard) this.addStreetTrees(cx, cz);
   }
 
   /**
@@ -480,13 +716,6 @@ export class City {
     const flat = new Float32Array(local.flatMap((p) => [p.x, p.y, p.z]));
     const col = this.world.createCollider(RAPIER.ColliderDesc.convexHull(flat)!.setCollisionGroups(GROUP_STATIC).setFriction(0.7), this.staticBody(c.x, c.y, c.z));
     tagCollider(col, { material, surface });
-  }
-
-  /** One centre-line dash at (c, t) on road `road` k, section seg (none over a median). */
-  private dash(road: 'x' | 'z', k: number, seg: number, c: number, t: number) {
-    if (this.roads.hasMedian(road, k, seg)) return;
-    if (road === 'z') this.staticM.box(0.2, 0.02, 3, c, 0.01, t, palette.line);
-    else this.staticM.box(3, 0.02, 0.2, t, 0.01, c, palette.line);
   }
 
   /** Points (x, z) along a road section at lateral offset lat(t), t = 0..1 between the crossings' edges. */

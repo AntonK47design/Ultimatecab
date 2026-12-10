@@ -49,6 +49,42 @@ export interface NetBlock {
 
 const v2 = (x = 0, y = 0) => new THREE.Vector2(x, y);
 
+/** Signed area (x right, z down: > 0 when the points run clockwise on the map). */
+export function polyArea(poly: THREE.Vector2[]) {
+  let a = 0;
+  for (let k = 0; k < poly.length; k++) {
+    const p = poly[k];
+    const q = poly[(k + 1) % poly.length];
+    a += p.x * q.y - q.x * p.y;
+  }
+  return a / 2;
+}
+
+/**
+ * A polygon moved inwards: side k (from point k to k + 1) by d[k] (or d), neighbouring sides intersected.
+ * Fine for convex and mildly concave outlines.
+ */
+export function insetPolygon(poly: THREE.Vector2[], d: number | number[]) {
+  const n = poly.length;
+  const sgn = polyArea(poly) > 0 ? 1 : -1;
+  const dist = (k: number) => (typeof d === 'number' ? d : d[k]);
+  const sides = poly.map((p, k) => {
+    const q = poly[(k + 1) % n];
+    const t = v2().subVectors(q, p).normalize();
+    const nor = v2(-t.y, t.x).multiplyScalar(sgn);
+    return { o: p.clone().addScaledVector(nor, dist(k)), t, nor };
+  });
+  return poly.map((p, k) => {
+    const a = sides[(k + n - 1) % n];
+    const b = sides[k];
+    const den = a.t.x * b.t.y - a.t.y * b.t.x;
+    if (Math.abs(den) < 1e-3) return p.clone().addScaledVector(b.nor, dist(k));
+    // a.o + a.t·u = b.o + b.t·w
+    const u = ((b.o.x - a.o.x) * b.t.y - (b.o.y - a.o.y) * b.t.x) / den;
+    return a.o.clone().addScaledVector(a.t, u);
+  });
+}
+
 export class RoadNet {
   readonly nodes: NetNode[] = [];
   readonly edges: NetEdge[] = [];
@@ -115,6 +151,66 @@ export class RoadNet {
       out.push(v2(p.x - d.y * (offset + swing), p.y + d.x * (offset + swing)));
     }
     return out;
+  }
+
+  /**
+   * Blocks from the network itself: every enclosed face of the (planar) road graph, its outline
+   * moved in by half the width of each road along it. `kindAt` names what a block is (park, plaza …).
+   */
+  faceBlocks(kindAt: (centre: THREE.Vector2, poly: THREE.Vector2[]) => BlockKind = () => 'lot') {
+    // outgoing edges of each node, sorted by the angle they leave at
+    const leave = (e: NetEdge, from: number) => (e.a === from ? v2().subVectors(e.pts[1], e.pts[0]) : v2().subVectors(e.pts[e.pts.length - 2], e.pts[e.pts.length - 1]));
+    const around = this.nodes.map((n) =>
+      n.edges
+        .map((id) => ({ id, ang: leave(this.edges[id], n.id).angle() }))
+        .sort((p, q) => p.ang - q.ang)
+        .map((o) => o.id),
+    );
+    const used = new Set<string>();
+    const faces: { pts: THREE.Vector2[]; widths: number[] }[] = [];
+    for (const e0 of this.edges) {
+      for (const start of [e0.a, e0.b]) {
+        if (used.has(`${e0.id}:${start}`)) continue;
+        const pts: THREE.Vector2[] = [];
+        const widths: number[] = [];
+        let e = e0;
+        let from = start;
+        for (let guard = 0; guard < 1000; guard++) {
+          used.add(`${e.id}:${from}`);
+          const line = e.a === from ? e.pts : [...e.pts].reverse();
+          for (let k = 0; k < line.length - 1; k++) {
+            pts.push(line[k].clone());
+            widths.push(e.width / 2);
+          }
+          const to = this.other(e, from);
+          const list = around[to];
+          const i = list.indexOf(e.id);
+          const next = this.edges[list[(i + list.length - 1) % list.length]];
+          from = to;
+          e = next;
+          if (e.id === e0.id && from === start) break;
+        }
+        faces.push({ pts, widths });
+      }
+    }
+    // the outer face is the one with the largest area; the others share its opposite orientation
+    const areas = faces.map((f) => polyArea(f.pts));
+    let outer = 0;
+    areas.forEach((a, k) => (Math.abs(a) > Math.abs(areas[outer]) ? (outer = k) : 0));
+    const inner = Math.sign(areas[outer]) * -1;
+    faces.forEach((f, k) => {
+      if (k === outer || Math.sign(areas[k]) !== inner) return;
+      let poly = insetPolygon(f.pts, f.widths);
+      // drop points that the inset folded onto their neighbours
+      poly = poly.filter((p, q) => p.distanceTo(poly[(q + 1) % poly.length]) > 0.05);
+      // same winding as the grid blocks (clockwise on the map)
+      if (polyArea(poly) < 0) poly.reverse();
+      const c = v2();
+      poly.forEach((p) => c.add(p));
+      c.divideScalar(poly.length);
+      this.blocks.push({ id: this.blocks.length, poly, kind: kindAt(c, poly), cell: null });
+    });
+    return this;
   }
 
   /** Classic layout: blocks × blocks square blocks on a regular road grid. */

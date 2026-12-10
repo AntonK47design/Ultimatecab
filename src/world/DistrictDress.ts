@@ -69,43 +69,43 @@ export class DistrictDress {
   // ---------------------------------------------------------------- lamps
   /** Street lamps at the four corners of a block, styled per district. */
   lamps(cx: number, cz: number) {
+    if (this.theme === 'midtown') return;
+    const e = cfg.blockSize / 2 - 0.55;
+    for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) this.lamp(cx + sx * e, cz + sz * (e - 5), sx);
+  }
+
+  /** One street lamp at (x, z) on the sidewalk; sx: the side (±x) its arm reaches out to. */
+  lamp(x: number, z: number, sx: number) {
     const t = this.theme;
     if (t === 'midtown') return;
     const { staticM: S, glowM: L } = this.a;
-    const e = cfg.blockSize / 2 - 0.55;
     const y = cfg.sidewalkHeight;
-    for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-      const x = cx + sx * e;
-      const z = cz + sz * (e - 5);
-      if (t === 'brownstone') {
-        S.box(0.5, 0.6, 0.5, x, y + 0.3, z, 0x1f1d24);
-        S.box(0.15, 3.6, 0.15, x, y + 2.2, z, 0x1f1d24);
-        S.box(0.5, 0.08, 0.5, x, y + 4, z, 0x1f1d24);
-        L.box(0.36, 0.55, 0.36, x, y + 4.32, z, 0xffd98a);
-        S.add(new THREE.ConeGeometry(0.42, 0.4, 4), 0x1f1d24, new THREE.Matrix4().compose(new THREE.Vector3(x, y + 4.8, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 4), new THREE.Vector3(1, 1, 1)));
-        this.a.cyl(2, 0.15, x, y + 2, z, 'metal');
-      } else if (t === 'harbor') {
-        const H = 7.5;
-        S.add(new THREE.CylinderGeometry(0.1, 0.14, H, 6), 0x5c646b, at(x, y + H / 2, z));
-        S.box(2.2, 0.14, 0.14, x + sx * 1, y + H, z, 0x5c646b);
-        S.box(0.9, 0.3, 0.5, x + sx * 2, y + H - 0.1, z, 0x3c4248);
-        L.box(0.7, 0.08, 0.36, x + sx * 2, y + H - 0.3, z, 0xffa53d);
-        this.a.cyl(H / 2, 0.15, x, y + H / 2, z, 'metal');
-      } else {
-        const H = 6.8;
-        S.add(new THREE.CylinderGeometry(0.07, 0.11, H, 8), 0xb9c1ca, at(x, y + H / 2, z));
-        S.box(2.6, 0.1, 0.12, x, y + H, z, 0xb9c1ca);
-        for (const k of [-1, 1]) {
-          S.box(0.8, 0.18, 0.32, x + k * 1.3, y + H - 0.05, z, 0x8a939c);
-          L.box(0.7, 0.05, 0.26, x + k * 1.3, y + H - 0.17, z, 0xeaf5ff);
-        }
-        this.a.cyl(H / 2, 0.13, x, y + H / 2, z, 'metal');
+    if (t === 'brownstone') {
+      S.box(0.5, 0.6, 0.5, x, y + 0.3, z, 0x1f1d24);
+      S.box(0.15, 3.6, 0.15, x, y + 2.2, z, 0x1f1d24);
+      S.box(0.5, 0.08, 0.5, x, y + 4, z, 0x1f1d24);
+      L.box(0.36, 0.55, 0.36, x, y + 4.32, z, 0xffd98a);
+      S.add(new THREE.ConeGeometry(0.42, 0.4, 4), 0x1f1d24, new THREE.Matrix4().compose(new THREE.Vector3(x, y + 4.8, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 4), new THREE.Vector3(1, 1, 1)));
+      this.a.cyl(2, 0.15, x, y + 2, z, 'metal');
+    } else if (t === 'harbor') {
+      const H = 7.5;
+      S.add(new THREE.CylinderGeometry(0.1, 0.14, H, 6), 0x5c646b, at(x, y + H / 2, z));
+      S.box(2.2, 0.14, 0.14, x + sx * 1, y + H, z, 0x5c646b);
+      S.box(0.9, 0.3, 0.5, x + sx * 2, y + H - 0.1, z, 0x3c4248);
+      L.box(0.7, 0.08, 0.36, x + sx * 2, y + H - 0.3, z, 0xffa53d);
+      this.a.cyl(H / 2, 0.15, x, y + H / 2, z, 'metal');
+    } else {
+      const H = 6.8;
+      S.add(new THREE.CylinderGeometry(0.07, 0.11, H, 8), 0xb9c1ca, at(x, y + H / 2, z));
+      S.box(2.6, 0.1, 0.12, x, y + H, z, 0xb9c1ca);
+      for (const k of [-1, 1]) {
+        S.box(0.8, 0.18, 0.32, x + k * 1.3, y + H - 0.05, z, 0x8a939c);
+        L.box(0.7, 0.05, 0.26, x + k * 1.3, y + H - 0.17, z, 0xeaf5ff);
       }
+      this.a.cyl(H / 2, 0.13, x, y + H / 2, z, 'metal');
     }
   }
 
-  // ---------------------------------------------------------------- centre crossing
-  /** Signature dressing around the centre crossing (0, 0). */
   centre() {
     const t = this.theme;
     if (t === 'brownstone' || t === 'harbor') {
