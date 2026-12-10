@@ -38,6 +38,42 @@ export interface NetEdge {
   median: boolean;
 }
 
+/** A road drawn as a line through points; crossings with other strokes are found automatically. */
+export interface Stroke {
+  name: string;
+  pts: [number, number][];
+  width?: number;
+}
+
+/** A district's road network as drawn strokes, plus what goes where. */
+export interface NetworkSpec {
+  strokes: Stroke[];
+  /** crossings (x, z) that are roundabouts */
+  roundabouts: [number, number][];
+  /** the block containing each point gets that kind (all others are lots) */
+  tags: { kind: BlockKind; at: [number, number] }[];
+}
+
+/** Points on a circular arc round (cx, cz), angles in radians (atan2(z, x)), n segments. */
+export function arc(cx: number, cz: number, r: number, a0: number, a1: number, n = 16): [number, number][] {
+  const out: [number, number][] = [];
+  for (let k = 0; k <= n; k++) {
+    const a = a0 + ((a1 - a0) * k) / n;
+    out.push([cx + Math.cos(a) * r, cz + Math.sin(a) * r]);
+  }
+  return out;
+}
+
+export function pointInPoly(poly: THREE.Vector2[], x: number, z: number) {
+  let r = false;
+  for (let k = 0, j = poly.length - 1; k < poly.length; j = k++) {
+    const a = poly[k];
+    const b = poly[j];
+    if (a.y > z !== b.y > z && x < ((b.x - a.x) * (z - a.y)) / (b.y - a.y) + a.x) r = !r;
+  }
+  return r;
+}
+
 export interface NetBlock {
   id: number;
   /** curb line, counter-clockwise seen from above (x right, z down on the map: clockwise there) */
@@ -211,6 +247,90 @@ export class RoadNet {
       this.blocks.push({ id: this.blocks.length, poly, kind: kindAt(c, poly), cell: null });
     });
     return this;
+  }
+
+  /**
+   * Crossing clearance of every node from the angles its roads meet at: a lane has to stop where the
+   * other road's edge crosses its own edge, so sharp angles need much more room than right angles.
+   */
+  computeClearances() {
+    const leave = (e: NetEdge, from: number) => (e.a === from ? v2().subVectors(e.pts[1], e.pts[0]) : v2().subVectors(e.pts[e.pts.length - 2], e.pts[e.pts.length - 1])).normalize();
+    for (const n of this.nodes) {
+      let r = cfg.roadWidth / 2;
+      const es = n.edges.map((id) => ({ e: this.edges[id], d: leave(this.edges[id], n.id) }));
+      for (const a of es) {
+        for (const b of es) {
+          if (a === b) continue;
+          const sin = Math.abs(a.d.x * b.d.y - a.d.y * b.d.x);
+          if (sin < 0.2) continue; // straight on
+          const cos = a.d.dot(b.d);
+          r = Math.max(r, b.e.width / 2 / sin + (a.e.width / 2) * Math.abs(cos / sin));
+        }
+      }
+      n.r = Math.min(r, 22);
+    }
+  }
+
+  /** A network from drawn strokes: every crossing and T-junction becomes a node, blocks are the faces. */
+  static fromSpec(spec: NetworkSpec) {
+    const net = new RoadNet();
+    const strokes = spec.strokes.map((st) => {
+      const pts = st.pts.map(([x, z]) => v2(x, z));
+      const cum = [0];
+      for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + pts[k].distanceTo(pts[k - 1]));
+      return { ...st, pts, cum, cuts: [] as { t: number; p: THREE.Vector2 }[] };
+    });
+    const eps = 0.6;
+    // crossings of every pair of segments (touching ends count: T-junctions)
+    for (let i = 0; i < strokes.length; i++) {
+      const A = strokes[i];
+      A.cuts.push({ t: 0, p: A.pts[0] }, { t: A.cum[A.cum.length - 1], p: A.pts[A.pts.length - 1] });
+      for (let j = i + 1; j < strokes.length; j++) {
+        const B = strokes[j];
+        for (let a = 0; a < A.pts.length - 1; a++) {
+          for (let b = 0; b < B.pts.length - 1; b++) {
+            const p = A.pts[a];
+            const r = v2().subVectors(A.pts[a + 1], p);
+            const q = B.pts[b];
+            const sv = v2().subVectors(B.pts[b + 1], q);
+            const den = r.x * sv.y - r.y * sv.x;
+            if (Math.abs(den) < 1e-9) continue;
+            const qp = v2().subVectors(q, p);
+            const t = (qp.x * sv.y - qp.y * sv.x) / den;
+            const u = (qp.x * r.y - qp.y * r.x) / den;
+            const la = r.length();
+            const lb = sv.length();
+            if (t * la < -eps || t * la > la + eps || u * lb < -eps || u * lb > lb + eps) continue;
+            const x = p.clone().addScaledVector(r, t);
+            A.cuts.push({ t: A.cum[a] + Math.max(0, Math.min(1, t)) * la, p: x });
+            B.cuts.push({ t: B.cum[b] + Math.max(0, Math.min(1, u)) * lb, p: x });
+          }
+        }
+      }
+    }
+    const nodeAt = (p: THREE.Vector2) => {
+      const hit = net.nodes.find((n) => Math.hypot(n.x - p.x, n.z - p.y) < 2.5);
+      return hit ?? net.addNode(p.x, p.y);
+    };
+    for (const st of strokes) {
+      st.cuts.sort((a, b) => a.t - b.t);
+      let prev: { t: number; n: NetNode } | null = null;
+      for (const c of st.cuts) {
+        const n = nodeAt(c.p);
+        if (prev && prev.n.id !== n.id) {
+          const via = st.pts.filter((_, k) => st.cum[k] > prev!.t + 0.5 && st.cum[k] < c.t - 0.5).map((p) => p.clone());
+          net.addEdge(prev.n.id, n.id, st.name, via, st.width ?? cfg.roadWidth);
+        }
+        if (!prev || prev.n.id !== n.id) prev = { t: c.t, n };
+      }
+    }
+    for (const n of net.nodes) {
+      if (n.edges.length === 1) n.kind = 'end';
+      if (spec.roundabouts.some(([x, z]) => Math.hypot(x - n.x, z - n.z) < 3)) n.kind = 'roundabout';
+    }
+    net.computeClearances();
+    net.faceBlocks((_c, poly) => spec.tags.find((t) => pointInPoly(poly, t.at[0], t.at[1]))?.kind ?? 'lot');
+    return net;
   }
 
   /** Classic layout: blocks × blocks square blocks on a regular road grid. */

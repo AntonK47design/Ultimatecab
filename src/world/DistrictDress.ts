@@ -106,14 +106,15 @@ export class DistrictDress {
     }
   }
 
-  centre() {
+  /** @param reach how far down the four roads the light strings go (m) */
+  centre(reach = 44) {
     const t = this.theme;
     if (t === 'brownstone' || t === 'harbor') {
       const bulbs = t === 'brownstone' ? [0xffe6a8, 0xffd27a, 0xfff3d1] : [0xff4f9a, 0x3fe0d0, 0xffd23f, 0x8cff6a, 0xb68cff];
       const flags = t === 'brownstone' ? [0xc8453a, 0xf2b01e, 0x2f6fa3, 0xf3efe6, 0x4f9a48] : [0xff3d7f, 0x1fd1c1, 0xffc21a, 0xffffff];
       const R = cfg.roadWidth / 2 + 0.6;
       // lines across the four roads leaving the crossing, every 10 m
-      for (const d of [14, 24, 34, 44]) {
+      for (const d of [14, 24, 34, 44].filter((d) => d <= reach)) {
         for (const s of [-1, 1]) {
           const bunting = d % 20 === 14;
           this.lightString(-R, s * d, R, s * d, 6.2, 0.9, bulbs, bunting ? flags : null, true);

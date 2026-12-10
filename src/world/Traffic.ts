@@ -178,9 +178,10 @@ export class Traffic {
     const e = way.e;
     const p1 = way.lane[0];
     const n = new THREE.Vector2(node.x, node.z);
-    const isStraight = e.dot(d) > 0.7;
+    // shape of the way through: straight on only when really in line, U-turn only when really back
+    const isStraight = e.dot(d) > 0.98;
     const isRight = e.dot(right(d, this.tmp)) > 0.7;
-    const isBack = e.dot(d) < -0.7;
+    const isBack = e.dot(d) < -0.98;
     pc.p0.copy(p0);
     pc.p1.copy(p1);
     if (node.kind === 'roundabout') {
@@ -194,18 +195,41 @@ export class Traffic {
       else if (isBack) pc.c.copy(n).addScaledVector(d, node.r);
       else {
         // control point: where the incoming and outgoing lane lines meet
+        const gap = p0.distanceTo(p1);
         const t = cross(this.tmp2.subVectors(p1, p0), e) / cross(d, e);
-        pc.c.copy(p0).addScaledVector(d, Math.max(0.5, t));
+        const meet = this.tmp.copy(p0).addScaledVector(d, t);
+        const back = v2().subVectors(p1, meet).dot(e); // the meeting point lies before p1 on the outgoing line
+        if (t > 0.5 && t < gap * 1.5 && back > 0.5) pc.c.copy(meet);
+        else {
+          // sharp turn (the lines meet behind us): a cubic curve with the lanes' own directions at both ends
+          const k = gap * 0.5;
+          const a = v2().copy(p0).addScaledVector(d, k);
+          const b = v2().copy(p1).addScaledVector(e, -k);
+          const pts: THREE.Vector2[] = [];
+          for (let q = 0; q <= 16; q++) {
+            const f = q / 16;
+            const g = 1 - f;
+            pts.push(
+              new THREE.Vector2(
+                g * g * g * p0.x + 3 * g * g * f * a.x + 3 * g * f * f * b.x + f * f * f * p1.x,
+                g * g * g * p0.y + 3 * g * g * f * a.y + 3 * g * f * f * b.y + f * f * f * p1.y,
+              ),
+            );
+          }
+          this.setPolyline(pc, pts);
+        }
       }
-      let len = 0;
-      const prev = v2().copy(pc.p0);
-      const cur = v2();
-      for (let k = 1; k <= 8; k++) {
-        this.evalPiece(pc, k / 8, cur);
-        len += cur.distanceTo(prev);
-        prev.copy(cur);
+      if (!pc.pts) {
+        let len = 0;
+        const prev = v2().copy(pc.p0);
+        const cur = v2();
+        for (let k = 1; k <= 8; k++) {
+          this.evalPiece(pc, k / 8, cur);
+          len += cur.distanceTo(prev);
+          prev.copy(cur);
+        }
+        pc.len = Math.max(0.1, len);
       }
-      pc.len = Math.max(0.1, len);
     }
     pc.turn = !isStraight || node.kind === 'roundabout';
     car.edge = way.id;

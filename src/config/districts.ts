@@ -6,6 +6,8 @@
  */
 import type { Wish } from './rules';
 import type { Surface } from '../world/physics';
+import type { NetworkSpec } from '../world/RoadNet';
+import { brooklynNetwork } from './networks';
 
 export type DistrictId = 'midtown' | 'brooklyn' | 'bronx' | 'docks';
 /**
@@ -72,6 +74,8 @@ export interface District {
   timesSquare: boolean;
   /** elevated train on this avenue (road index), -1 = none */
   elevatedAvenue: number;
+  /** a hand-drawn road network instead of the grid (grid-only lists below are then unused) */
+  network?: NetworkSpec;
   /** roundabouts in place of these crossings (road node i, j; rules in world/RoadFeatures.ts) */
   roundabouts: [number, number][];
   /** share of the other crossings whose block corners are rounded (0..1) */
@@ -195,10 +199,11 @@ export const districts: District[] = [
     landmark: 'bridgeTower',
     timesSquare: false,
     elevatedAvenue: -1,
-    roundabouts: [[2, 4], [8, 2], [7, 7], [3, 8]],
-    roundCorners: 0.35,
-    overpasses: [{ node: [3, 3], axis: 'z' }, { node: [7, 4], axis: 'z' }, { node: [5, 8], axis: 'x' }],
-    medians: [{ road: 'z', k: 1, seg: 2 }, { road: 'x', k: 6, seg: 1 }, { road: 'z', k: 8, seg: 8 }, { road: 'x', k: 3, seg: 8 }],
+    network: brooklynNetwork,
+    roundabouts: [],
+    roundCorners: 0,
+    overpasses: [],
+    medians: [],
     glassColors: [],
     glassShare: 0,
     centreMinHeight: 11,

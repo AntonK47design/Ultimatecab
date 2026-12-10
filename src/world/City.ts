@@ -107,15 +107,19 @@ export class City {
     this.decor.extraUpdate = (dt) => this.dress.update(dt);
     const [ti, tj] = decorConfig.timesSquare;
     this.timesSquare = new THREE.Vector3(this.roadCoord(ti), 0, this.roadCoord(tj));
-    this.landmarkPos = new THREE.Vector3(this.blockCenter(d.landmarkBlock[0]), 0, this.blockCenter(d.landmarkBlock[1]));
     this.roads = new RoadLayout(d);
-    this.net = RoadNet.grid(d, this.roads);
+    this.net = d.network ? RoadNet.fromSpec(d.network) : RoadNet.grid(d, this.roads);
+    const centreOf = (b: NetBlock) => b.poly.reduce((c, p) => c.add(new THREE.Vector3(p.x, 0, p.y)), new THREE.Vector3()).divideScalar(b.poly.length);
+    const landmark = this.net.blocks.find((b) => b.kind === 'landmark');
+    this.landmarkPos = d.network && landmark ? centreOf(landmark) : new THREE.Vector3(this.blockCenter(d.landmarkBlock[0]), 0, this.blockCenter(d.landmarkBlock[1]));
     this.build();
     const bc = (b: [number, number]) => new THREE.Vector3(this.blockCenter(b[0]), 0, this.blockCenter(b[1]));
     const R = rules.touristRadius;
     this.sights.push({ pos: this.landmarkPos.clone(), radius: R });
-    for (const b of d.plazaBlocks) this.sights.push({ pos: bc(b), radius: R });
-    if (d.parkBlocks.length) {
+    if (d.network) {
+      for (const b of this.net.blocks) if (b.kind === 'plaza' || b.kind === 'park') this.sights.push({ pos: centreOf(b), radius: b.kind === 'park' ? R * 1.6 : R });
+    } else for (const b of d.plazaBlocks) this.sights.push({ pos: bc(b), radius: R });
+    if (!d.network && d.parkBlocks.length) {
       const c = new THREE.Vector3();
       for (const b of d.parkBlocks) c.add(bc(b));
       this.sights.push({ pos: c.divideScalar(d.parkBlocks.length), radius: d.parkBlocks.length > 1 ? R * 1.6 : R });
@@ -269,7 +273,17 @@ export class City {
       else this.polyBlock(b);
     }
 
-    for (const [i, j] of this.roads.roundabouts) this.buildRoundabout(this.roadCoord(i), this.roadCoord(j));
+    for (const n of this.net.nodes) {
+      if (n.kind !== 'roundabout') continue;
+      // entry directions: a car arrives against the direction each road leaves the node in
+      const entries = n.edges.map((id) => {
+        const e = this.net.edges[id];
+        const q = e.a === n.id ? e.pts[1] : e.pts[e.pts.length - 2];
+        const l = Math.hypot(q.x - n.x, q.y - n.z);
+        return [(n.x - q.x) / l, (n.z - q.y) / l] as [number, number];
+      });
+      this.buildRoundabout(n.x, n.z, entries, n.r);
+    }
     for (const o of this.roads.overpasses) this.buildOverpass(o);
     // no passengers on the sidewalks along a ramp: the taxi cannot reach the curb there
     for (let k = this.spawnPoints.length - 1; k >= 0; k--) {
@@ -310,7 +324,7 @@ export class City {
       this.boxCollider(w, 30, d, x, 15, z, 'concrete');
     }
 
-    this.dress.centre();
+    this.dress.centre(this.district.network ? 34 : 44);
     this.dress.waterfront();
     if (this.district.elevatedAvenue >= 0) this.buildElevated(this.roadCoord(this.district.elevatedAvenue));
 
@@ -629,7 +643,7 @@ export class City {
    * Roundabout at a crossing: a low island with a curb (you can bump over it), a painted apron,
    * give-way teeth and a round sign at every entry, and a centrepiece in the district's style.
    */
-  private buildRoundabout(x: number, z: number) {
+  private buildRoundabout(x: number, z: number, entries: [number, number][], clear: number) {
     const S = this.staticM;
     const t = this.district.theme;
     const flatRing = (r0: number, r1: number, y: number, color: number) =>
@@ -684,18 +698,17 @@ export class City {
     }
 
     // entries: give-way teeth across the incoming lane, a round blue sign on the right-hand corner
-    const dirs: [number, number][] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
-    for (const [dx, dz] of dirs) {
+    for (const [dx, dz] of entries) {
       // a car arriving from −d: its lane lies to its right, at (−dz, dx) seen in its direction of travel
       const [rx, rz] = [-dz, dx];
-      const back = 9.3;
+      const back = clear + 2.3;
       for (let l = 0.9; l < cfg.roadWidth / 2; l += 1.2) {
         const px = x - dx * back + rx * l;
         const pz = z - dz * back + rz * l;
         S.add(new THREE.CylinderGeometry(0.45, 0.45, 0.02, 3), palette.line, new THREE.Matrix4().compose(new THREE.Vector3(px, 0.013, pz), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(dx, dz) + Math.PI / 2), new THREE.Vector3(1, 1, 1)));
       }
-      const sx = x - dx * 10 + rx * 8.6;
-      const sz = z - dz * 10 + rz * 8.6;
+      const sx = x - dx * (clear + 3) + rx * 8.6;
+      const sz = z - dz * (clear + 3) + rz * 8.6;
       const sy = cfg.sidewalkHeight;
       S.add(new THREE.CylinderGeometry(0.05, 0.05, 2.4, 6), 0x8a939c, at(sx, sy + 1.2, sz));
       const face = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, Math.atan2(dx, dz), 0, 'YXZ'));
