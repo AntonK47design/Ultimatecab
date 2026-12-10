@@ -195,6 +195,7 @@ export class Game {
     this.taxi.reset(this.spawn, this.spawnYaw);
     this.chassisHandles = new Set(this.taxi.colliders.map((c) => c.handle));
     this.taxi.onLanding = (vy, air) => this.onLanding(vy, air);
+    this.taxi.onDoorShut = () => this.sfx.pickup();
     this.fx = new DriftEffects(this.scene, this.taxi.wheels.length);
     this.damage = new TaxiDamage(this.taxi.mesh, this.scene);
     this.confetti = new Confetti(this.scene);
@@ -794,6 +795,7 @@ export class Game {
     const alpha = this.accumulator / step;
 
     this.taxi.render(alpha);
+    this.taxi.updateDoors(frameDt);
     this.track?.sync();
     if (this.city) {
       this.city.props.sync();
@@ -1120,7 +1122,7 @@ export class Game {
   }
 
   private onBoard(r: Ride) {
-    this.sfx.pickup();
+    if (!this.taxi.hasDoors) this.sfx.pickup(); // with doors: the door sound plays when it shuts
     this.say('hail', r);
     setTimeout(() => this.say('destination', r), 650);
     this.hud.showCard(r.look, r.wish, r.dest.address);

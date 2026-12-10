@@ -2,6 +2,17 @@ import * as THREE from 'three';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import { palette } from '../config/palette';
 
+/** A rear door that can swing open (hinge at its front edge). */
+export interface TaxiDoor {
+  pivot: THREE.Group;
+  /** −1 left, +1 right */
+  side: number;
+  /** body-space point on the pavement just outside the door (where passengers get in) */
+  center: THREE.Vector3;
+  /** fully open angle (rad) */
+  maxAngle: number;
+}
+
 export interface TaxiMesh {
   root: THREE.Group; // follows the physics body
   bodyPivot: THREE.Group; // extra visual roll/pitch/heave (Karosserie)
@@ -12,6 +23,8 @@ export interface TaxiMesh {
   paint: THREE.MeshLambertMaterial | THREE.MeshPhongMaterial;
   /** underside of the wheel wells in body space (wheels are clamped below it) */
   wellTop: number;
+  /** rear doors that open for passengers (none on the older models) */
+  doors?: TaxiDoor[];
 }
 
 /** Pivot height of the body sway (≈ wheel centre height), relative to the chassis origin. */

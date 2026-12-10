@@ -51,6 +51,8 @@ export class Passenger {
   private modeTime = 0;
   private boardFrom = new THREE.Vector3();
   private boardTo = new THREE.Vector3();
+  private boardDur = 0.6;
+  private boardReach = 0.85;
   done = false;
 
   constructor(
@@ -155,13 +157,20 @@ export class Passenger {
     this.marker.visible = v;
   }
 
-  /** Walk/hop to the taxi door and vanish. */
-  board(taxiPos: THREE.Vector3) {
+  /**
+   * Walk to the taxi and vanish into it.
+   * @param to the open door (walk all the way and step in) or, without doors, the taxi centre (stop short and hop in)
+   */
+  board(to: THREE.Vector3, door = false) {
     this.mode = 'board';
     this.modeTime = 0;
     this.boardFrom.copy(this.root.position);
-    this.boardTo.copy(taxiPos);
+    this.boardTo.copy(to);
     this.boardTo.y = this.root.position.y;
+    this.boardReach = door ? 1 : 0.85;
+    const dist = Math.hypot(to.x - this.boardFrom.x, to.z - this.boardFrom.z) * this.boardReach;
+    this.boardDur = door ? Math.min(1.1, Math.max(0.55, dist / 5.5)) : 0.6;
+    this.root.rotation.y = Math.atan2(to.x - this.boardFrom.x, to.z - this.boardFrom.z);
     this.marker.visible = false;
   }
 
@@ -195,12 +204,23 @@ export class Passenger {
         break;
       }
       case 'board': {
-        const k = Math.min(1, this.modeTime / 0.6);
-        this.root.position.lerpVectors(this.boardFrom, this.boardTo, k * 0.85);
-        this.root.position.y = this.boardFrom.y + Math.sin(k * Math.PI) * 0.6;
-        this.root.scale.setScalar(1 - k * 0.9);
-        this.armR.rotation.z = 2.8;
-        this.armL.rotation.z = -2.8;
+        const k = Math.min(1, this.modeTime / this.boardDur);
+        const e = k * k * (3 - 2 * k);
+        this.root.position.lerpVectors(this.boardFrom, this.boardTo, e * this.boardReach);
+        if (this.boardReach < 1) {
+          // no door: the old hop into the car
+          this.root.position.y = this.boardFrom.y + Math.sin(k * Math.PI) * 0.6;
+          this.root.scale.setScalar(1 - k * 0.9);
+          this.armR.rotation.z = 2.8;
+          this.armL.rotation.z = -2.8;
+        } else {
+          // brisk walk to the open door, then duck in
+          const duck = Math.max(0, (k - 0.72) / 0.28);
+          fig.position.y = Math.abs(Math.sin(this.modeTime * 13)) * 0.07 * (1 - duck);
+          this.root.scale.set(1 - duck * 0.5, 1 - duck * 0.85, 1 - duck * 0.5);
+          this.armR.rotation.z = Math.sin(this.modeTime * 13) * 0.6;
+          this.armL.rotation.z = -Math.sin(this.modeTime * 13) * 0.6;
+        }
         if (k >= 1) {
           this.root.visible = false;
           this.done = true;
