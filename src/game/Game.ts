@@ -35,7 +35,8 @@ import { Taxi } from '../vehicle/Taxi';
 import { TaxiDamage } from '../vehicle/TaxiDamage';
 import { City } from '../world/City';
 import { colliderInfo } from '../world/physics';
-import { LightColumn, TargetArrow } from '../world/Targets';
+import { LightColumn } from '../world/Targets';
+import { Minimap } from '../ui/Minimap';
 import { TestTrack } from '../world/TestTrack';
 import { Traffic } from '../world/Traffic';
 import { Pedestrians } from '../world/Pedestrians';
@@ -83,7 +84,7 @@ export class Game {
   private screens: Screens;
   private fx: DriftEffects;
   private confetti: Confetti;
-  private arrow: TargetArrow;
+  private minimap: Minimap;
   private column: LightColumn;
   /** gold column over the sight a tourist wants to see */
   private sightColumn: LightColumn;
@@ -192,8 +193,6 @@ export class Game {
     this.fx = new DriftEffects(this.scene, this.taxi.wheels.length);
     this.damage = new TaxiDamage(this.taxi.mesh, this.scene);
     this.confetti = new Confetti(this.scene);
-    this.arrow = new TargetArrow(this.scene);
-    this.arrow.setMode('none');
     this.column = new LightColumn(this.scene);
     this.sightColumn = new LightColumn(this.scene, 0xffd84a, 4.5, 55);
 
@@ -204,6 +203,8 @@ export class Game {
     this.applyQuality();
     this.touch = new TouchControls(this.input);
     this.hud = new Hud(() => this.togglePause());
+    this.minimap = new Minimap(this.hud.root);
+    if (this.city) this.minimap.setCity(this.city);
     this.shop = new Shop(platform, this.career);
     void this.shop.init();
     this.screens = new Screens(
@@ -290,6 +291,7 @@ export class Game {
     this.world.bodies.forEach((b) => this.keepBodies.add(b.handle));
 
     const city = (this.city = new City(this.world, this.scene, d, (x) => this.career.unlocked(x)));
+    this.minimap?.setCity(city);
     const spots = {
       pigeons: city.parkSpots,
       construction: [...city.constructionSpots, ...city.decor.scaffoldSpots],
@@ -420,6 +422,7 @@ export class Game {
     for (const b of drop) this.world.removeRigidBody(b);
     this.contactCooldown.clear();
     this.city = null;
+    this.minimap?.clear();
     this.passengers = null;
     this.traffic = null;
     this.peds = null;
@@ -517,7 +520,6 @@ export class Game {
     this.platform.setBanner(true);
     this.hud.show(false);
     this.touch.setEnabled(false);
-    this.arrow.setMode('none');
     this.column.show(null);
     this.sightColumn.show(null);
     this.resetTaxi();
@@ -571,7 +573,6 @@ export class Game {
     this.hud.setTime(0, true);
     this.hud.show(false);
     this.touch.setEnabled(false);
-    this.arrow.setMode('none');
     this.sfx.roundEnd();
     vibrate([80, 60, 80]);
     if (this.entry) this.scores.update(this.entry, this.money);
@@ -790,7 +791,7 @@ export class Game {
     if (this.state === 'playing') this.updateRound(frameDt);
     if (this.state === 'playing') this.checkPortals();
     this.passengers?.update(frameDt, this.taxi, this.cam.camera.position, this.state === 'playing');
-    this.updateTargets(frameDt);
+    this.updateTargets();
 
     this.fx.update(frameDt, this.taxi, this.cam.camera, this.renderer.domElement.height);
     this.confetti.update(frameDt);
@@ -906,15 +907,13 @@ export class Game {
     }
   }
 
-  private updateTargets(dt: number) {
+  private updateTargets() {
     const target = this.state === 'playing' ? this.passengers?.target(this.taxi.renderPos) : null;
+    if (this.state === 'playing') this.minimap.update(this.taxi.renderPos, this.cam.camera, target ?? null);
     if (!target) {
-      this.arrow.setMode('none');
       this.hud.setDistance(null, null, 'passenger', this.cam.camera);
       return;
     }
-    this.arrow.setMode(target.kind);
-    this.arrow.update(dt, this.taxi.renderPos, target.pos);
     const d = Math.hypot(target.pos.x - this.taxi.renderPos.x, target.pos.z - this.taxi.renderPos.z);
     const at = this.taxi.renderPos.clone();
     at.y += 3.1;

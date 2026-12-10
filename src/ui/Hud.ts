@@ -16,7 +16,7 @@ const v = new THREE.Vector3();
 /**
  * Driving HUD: time (top centre), money (top left, counts up), combo under the time,
  * pause button (top right), passenger card under it, world-anchored tip popups
- * and the distance label next to the target arrow.
+ * and the distance label next to the target.
  */
 export class Hud {
   readonly root: HTMLDivElement;

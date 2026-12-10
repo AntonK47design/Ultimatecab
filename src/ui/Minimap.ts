@@ -1,0 +1,168 @@
+import * as THREE from 'three';
+import { cityConfig as cfg } from '../config/city';
+import { minimapConfig as M } from '../config/minimap';
+import type { City } from '../world/City';
+
+type Marker = { pos: THREE.Vector3; kind: 'passenger' | 'destination' };
+
+const COLORS = {
+  outside: '#2b2733',
+  block: '#8f8a99',
+  park: '#5fae54',
+  plaza: '#c9b99f',
+  yard: '#a39b8f',
+  road: '#e9e6ef',
+  water: '#3f8fc4',
+  passenger: '#1fd1c1',
+  destination: '#ff3d7f',
+  taxi: '#ffc21a',
+  ink: '#2b2733',
+};
+
+const has = (list: [number, number][] | undefined, i: number, j: number) => !!list?.some(([a, b]) => a === i && b === j);
+
+/**
+ * Round minimap in the top-left corner: the road grid around the taxi, turned so the driving
+ * direction points up, with the target (waiting passenger or destination) as a dot – pinned to the
+ * rim with a pointer when it is off the map.
+ */
+export class Minimap {
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  /** the whole district drawn once, `S` px per metre */
+  private base: HTMLCanvasElement | null = null;
+  private baseHalf = 0;
+  private dir = new THREE.Vector3();
+
+  constructor(parent: HTMLElement) {
+    this.canvas = document.createElement('canvas');
+    this.canvas.className = 'hud-minimap';
+    parent.appendChild(this.canvas);
+    this.ctx = this.canvas.getContext('2d')!;
+  }
+
+  /** Draw the district once (called when a city is built). */
+  setCity(city: City) {
+    const S = M.basePxPerMetre;
+    const half = city.half + M.margin;
+    this.baseHalf = half;
+    const size = Math.ceil(half * 2 * S);
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    const g = c.getContext('2d')!;
+    const px = (v: number) => (v + half) * S;
+    g.fillStyle = COLORS.outside;
+    g.fillRect(0, 0, size, size);
+    if (city.district.theme === 'harbor') {
+      // the harbour opens to the water past the southern quay
+      g.fillStyle = COLORS.water;
+      g.fillRect(0, px(city.half + 4.5), size, size);
+    }
+    // roads: the whole grid area, blocks are painted on top
+    g.fillStyle = COLORS.road;
+    const r0 = city.roadCoord(0) - cfg.roadWidth / 2;
+    const r1 = city.roadCoord(cfg.blocks) + cfg.roadWidth / 2;
+    g.fillRect(px(r0), px(r0), (r1 - r0) * S, (r1 - r0) * S);
+    const D = city.district;
+    const B = cfg.blockSize;
+    for (let i = 0; i < cfg.blocks; i++) {
+      for (let j = 0; j < cfg.blocks; j++) {
+        g.fillStyle = has(D.parkBlocks, i, j)
+          ? COLORS.park
+          : has(D.plazaBlocks, i, j)
+            ? COLORS.plaza
+            : has(D.constructionBlocks, i, j) || has(D.yardBlocks, i, j)
+              ? COLORS.yard
+              : COLORS.block;
+        const cx = city.blockCenter(i);
+        const cz = city.blockCenter(j);
+        g.beginPath();
+        g.roundRect(px(cx - B / 2), px(cz - B / 2), B * S, B * S, 3 * S);
+        g.fill();
+      }
+    }
+    this.base = c;
+  }
+
+  clear() {
+    this.base = null;
+  }
+
+  update(taxiPos: THREE.Vector3, camera: THREE.Camera, target: Marker | null) {
+    const css = this.canvas.clientWidth;
+    if (!css || !this.base) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const W = Math.round(css * dpr);
+    if (this.canvas.width !== W) this.canvas.width = this.canvas.height = W;
+    const g = this.ctx;
+    const R = W / 2;
+    const k = R / M.radius; // px per metre on screen
+    camera.getWorldDirection(this.dir);
+    // turn the map so the camera's view direction points up
+    const theta = Math.atan2(-this.dir.x, -this.dir.z);
+
+    g.clearRect(0, 0, W, W);
+    g.save();
+    g.beginPath();
+    g.arc(R, R, R, 0, Math.PI * 2);
+    g.clip();
+    g.translate(R, R);
+    g.rotate(theta);
+    const s = k / M.basePxPerMetre;
+    g.scale(s, s);
+    g.drawImage(this.base, -(taxiPos.x + this.baseHalf) * M.basePxPerMetre, -(taxiPos.z + this.baseHalf) * M.basePxPerMetre);
+    g.restore();
+
+    // target: a dot, pinned to the rim with a pointer when it is further than the map shows
+    if (target) {
+      const dx = (target.pos.x - taxiPos.x) * k;
+      const dz = (target.pos.z - taxiPos.z) * k;
+      const c = Math.cos(theta);
+      const sn = Math.sin(theta);
+      let x = dx * c - dz * sn;
+      let y = dx * sn + dz * c;
+      const d = Math.hypot(x, y);
+      const rim = R - W * 0.08;
+      const color = target.kind === 'passenger' ? COLORS.passenger : COLORS.destination;
+      g.lineWidth = W * 0.02;
+      g.strokeStyle = COLORS.ink;
+      g.fillStyle = color;
+      if (d > rim) {
+        x = (x / d) * rim;
+        y = (y / d) * rim;
+        const a = Math.atan2(y, x);
+        const L = W * 0.075;
+        g.save();
+        g.translate(R + x, R + y);
+        g.rotate(a);
+        g.beginPath();
+        g.moveTo(L, 0);
+        g.lineTo(-L * 0.7, L * 0.75);
+        g.lineTo(-L * 0.7, -L * 0.75);
+        g.closePath();
+        g.stroke();
+        g.fill();
+        g.restore();
+      } else {
+        g.beginPath();
+        g.arc(R + x, R + y, W * 0.05, 0, Math.PI * 2);
+        g.stroke();
+        g.fill();
+      }
+    }
+
+    // the taxi in the middle, always pointing up
+    const T = W * 0.06;
+    g.beginPath();
+    g.moveTo(R, R - T * 1.2);
+    g.lineTo(R + T * 0.85, R + T);
+    g.lineTo(R, R + T * 0.5);
+    g.lineTo(R - T * 0.85, R + T);
+    g.closePath();
+    g.lineWidth = W * 0.02;
+    g.strokeStyle = COLORS.ink;
+    g.fillStyle = COLORS.taxi;
+    g.stroke();
+    g.fill();
+  }
+}

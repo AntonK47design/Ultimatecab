@@ -527,3 +527,12 @@ body:not(.playing) .speedo { display: none; }
   .swatch { width: 30px; height: 30px; }
   .pname { font-size: 12px; }
 }
+
+/* ---------- minimap (top left, under the money) ---------- */
+.hud-minimap {
+  position: absolute; left: calc(var(--edge) + var(--safe-l)); top: calc(var(--edge) + var(--safe-t) + var(--u) * 0.62);
+  width: calc(var(--u) * 1.75); height: calc(var(--u) * 1.75); border-radius: 50%;
+  border: calc(var(--u) * 0.035) solid var(--ink); box-shadow: 0 calc(var(--u) * 0.05) 0 rgba(0, 0, 0, 0.25);
+  background: #2b2733;
+}
+@media (orientation: portrait) { .hud-minimap { width: calc(var(--u) * 1.5); height: calc(var(--u) * 1.5); } }
