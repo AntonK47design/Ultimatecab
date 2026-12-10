@@ -3,6 +3,7 @@ import { Shop } from './Shop';
 import { track } from '../platform/analytics';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import { Lighting } from '../world/Lighting';
 import { audioConfig } from '../config/audio';
 import { cameraConfig } from '../config/camera';
 import { cityConfig } from '../config/city';
@@ -60,9 +61,15 @@ const BRAKE_INPUT: InputState = { ...NO_INPUT, brake: true };
 
 type State = 'menu' | 'playing' | 'paused' | 'ended' | 'transit';
 
+/** `?keepfx`: never lower the effects on a slow frame rate (screenshots on software rendering). */
+const keepFx = new URLSearchParams(location.search).has('keepfx');
+
+
 /** Milestone 2: the core loop – city, passengers with wishes, tips, combo, timer, menus. */
 export class Game {
   private renderer: THREE.WebGLRenderer;
+  private lighting: Lighting;
+  private lookDir = new THREE.Vector3();
   private scene = new THREE.Scene();
   private world: RAPIER.World;
   private events: RAPIER.EventQueue;
@@ -168,10 +175,7 @@ export class Game {
     });
 
     this.scene.fog = new THREE.Fog(palette.skyBottom, gameConfig.fogNear, gameConfig.fogFar);
-    this.scene.add(new THREE.HemisphereLight(palette.skyTop, 0xb08f7a, 2.1));
-    const sun = new THREE.DirectionalLight(0xffdcae, 2.6);
-    sun.position.set(-40, 50, 60); // low golden-hour sun
-    this.scene.add(sun);
+    this.lighting = new Lighting(this.renderer, this.scene);
 
     this.world = new RAPIER.World({ x: 0, y: -vehicleConfig.gravity, z: 0 });
     this.world.timestep = 1 / gameConfig.physicsHz;
@@ -756,6 +760,7 @@ export class Game {
     fog.near = Math.min(gameConfig.fogNear, far * 0.35);
     this.cam.camera.far = far + 20;
     this.cam.camera.updateProjectionMatrix();
+    this.lighting.setQuality(settings.quality);
   }
 
   private onResize() {
@@ -821,6 +826,8 @@ export class Game {
     this.updateMusic();
     this.ambience?.update(frameDt, this.cam.camera.position);
     AudioEngine.instance.updateListener(this.cam.camera);
+    this.cam.camera.getWorldDirection(this.lookDir).setY(0).normalize();
+    this.lighting.update(frameDt, this.taxi.renderPos, this.lookDir);
     this.renderer.render(this.scene, this.cam.camera);
     this.updateResolution(frameDt);
     this.speedo.update(this.taxi.forwardSpeed, this.taxi.gearbox.rpm, this.taxi.gearbox.label);
@@ -1250,7 +1257,10 @@ export class Game {
       this.fastTime += dt;
       this.slowTime = 0;
     }
-    if (this.slowTime > 3 && this.pixelRatio > min && this.resLock <= 0) {
+    if (this.slowTime > 3 && this.pixelRatio <= min && this.state === 'playing' && !keepFx && this.lighting.degrade()) {
+      // resolution can't go lower: take the shadows a step down instead
+      this.slowTime = 0;
+    } else if (this.slowTime > 3 && this.pixelRatio > min && this.resLock <= 0) {
       this.resCheck = { t: 3, fps: this.fpsSmoothed, ratio: this.pixelRatio };
       this.pixelRatio = Math.max(min, this.pixelRatio - 0.25);
       this.renderer.setPixelRatio(this.pixelRatio);

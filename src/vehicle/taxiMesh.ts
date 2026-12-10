@@ -9,7 +9,7 @@ export interface TaxiMesh {
   wheelPivots: THREE.Group[]; // steer (y rotation), positioned per suspension
   wheelSpins: THREE.Group[]; // spin (x rotation)
   /** body paint (garage colour) */
-  paint: THREE.MeshLambertMaterial;
+  paint: THREE.MeshLambertMaterial | THREE.MeshPhongMaterial;
   /** underside of the wheel wells in body space (wheels are clamped below it) */
   wellTop: number;
 }
@@ -22,6 +22,30 @@ export const WELL_TOP_Y = 0.16;
 const WELL_HALF = 0.56;
 
 export const mat = (color: number, emissive = 0) => new THREE.MeshLambertMaterial({ color, emissive, flatShading: true });
+/** Glossy faceted material (paint, glass, chrome): each facet catches its own sun highlight. */
+export const gloss = (color: number, specular: number, shininess: number) =>
+  new THREE.MeshPhongMaterial({ color, specular, shininess, flatShading: true });
+
+/** "TAXI" lettering for the roof sign, drawn once. */
+let signTex: THREE.CanvasTexture | null = null;
+function signTexture() {
+  if (signTex) return signTex;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 40;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#fff3c4';
+  g.fillRect(0, 0, 128, 40);
+  g.fillStyle = '#2b2733';
+  g.font = '900 30px Nunito, Arial Black, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText('TAXI', 64, 22);
+  signTex = new THREE.CanvasTexture(c);
+  signTex.colorSpace = THREE.SRGBColorSpace;
+  signTex.anisotropy = 4;
+  return signTex;
+}
 
 /** Convex faceted solid. Points are given for x ≥ 0; with `mirror` they are mirrored to −x. */
 export function hull(pts: [number, number, number][], m: THREE.Material, mirror = true) {
@@ -61,13 +85,15 @@ export function buildTaxiMesh(wheelLocal: THREE.Vector3[], wheelRadius: number, 
   body.position.y = -BODY_PIVOT_Y;
   bodyPivot.add(body);
 
-  const yellow = mat(london ? 0x1e1e24 : palette.taxi);
+  const yellow = gloss(london ? 0x1e1e24 : palette.taxi, 0x3a3630, 28);
   const dark = mat(palette.trim);
   const well = mat(0x1d1b22);
-  const glass = mat(0x2d3346);
-  const chrome = mat(0xd9d4c7);
+  const glass = gloss(0x2d3346, 0x8a9ab0, 70);
+  const chrome = gloss(0xd9d4c7, 0x9a968e, 50);
   const light = mat(0xfff6d8, 0x7a6d48);
   const tail = mat(0xff4a4a, 0x401010);
+  const amber = mat(0xffa53a, 0x5a2e08);
+  const plate = mat(0xf2eee4);
   const sign = london ? mat(0xffb23a, 0x6a3a08) : mat(0xfff3c4, 0x4a3e14);
 
   const zF = wheelLocal[0].z; // front axle
@@ -139,32 +165,74 @@ export function buildTaxiMesh(wheelLocal: THREE.Vector3[], wheelRadius: number, 
     body.add(hull([[0.72, 0.6, -0.36], [0.72, 0.6, 1.0], [0.66, 0.7, -0.28], [0.66, 0.7, 0.94]], yellow));
     sidePair([[0.795, deck, 0.12], [0.815, deck, 0.12], [0.795, deck, 0.3], [0.815, deck, 0.3], [0.68, 0.61, 0.14], [0.7, 0.61, 0.14], [0.68, 0.61, 0.3], [0.7, 0.61, 0.3]], yellow, body);
   }
-  // belt line under the windows
+  // belt line under the windows, with a thin chrome trim
   body.add(hull([[0.82, deck - 0.01, -0.8], [0.82, deck - 0.01, 1.27], [0.81, deck + 0.06, -0.76], [0.81, deck + 0.06, 1.24]], yellow));
+  sidePair([[0.815, deck + 0.055, -0.74], [0.83, deck + 0.055, -0.74], [0.815, deck + 0.075, -0.74], [0.83, deck + 0.075, -0.74], [0.815, deck + 0.055, 1.22], [0.83, deck + 0.055, 1.22], [0.815, deck + 0.075, 1.22], [0.83, deck + 0.075, 1.22]], chrome, body);
+
+  // door seams and handles on the middle panel, side mirrors at the windscreen
+  const seam = (z: number) =>
+    sidePair([[XO, bot + 0.08, z], [XO + 0.012, bot + 0.08, z], [XO, bot + 0.08, z + 0.025], [XO + 0.012, bot + 0.08, z + 0.025], [XO - 0.02, deck, z], [XO - 0.008, deck, z], [XO - 0.02, deck, z + 0.025], [XO - 0.008, deck, z + 0.025]], well, body);
+  const doors = london ? [fB + 0.08, 0.5] : [fB + 0.06, 0.28, rA - 0.06];
+  doors.forEach(seam);
+  for (const z of london ? [0.36] : [0.12, 0.62]) for (const s of [-1, 1]) body.add(box(0.03, 0.035, 0.12, chrome, s * (XO + 0.01), 0.16, z));
+  for (const s of [-1, 1]) {
+    body.add(box(0.06, 0.05, 0.05, dark, s * 0.84, deck + 0.08, -0.66));
+    body.add(box(0.12, 0.1, 0.05, dark, s * 0.92, deck + 0.1, -0.66));
+  }
 
   // bumpers, grille, lights
   body.add(box(1.92, 0.16, 0.16, chrome, 0, -0.34, zFront - 0.05));
   body.add(box(1.92, 0.16, 0.16, chrome, 0, -0.34, zBack + 0.05));
   if (london) body.add(box(0.62, 0.34, 0.06, chrome, 0, -0.02, zFront - 0.02)); // tall upright grille
   else body.add(box(0.8, 0.16, 0.05, dark, 0, -0.1, zFront - 0.01));
+  if (!london) for (const y of [-0.13, -0.07]) body.add(box(0.74, 0.018, 0.02, chrome, 0, y, zFront - 0.04)); // grille bars
   body.add(box(0.3, 0.15, 0.05, light, -0.6, -0.08, zFront - 0.01));
   body.add(box(0.3, 0.15, 0.05, light, 0.6, -0.08, zFront - 0.01));
-  body.add(box(0.26, 0.13, 0.05, tail, -0.62, -0.06, zBack + 0.01));
-  body.add(box(0.26, 0.13, 0.05, tail, 0.62, -0.06, zBack + 0.01));
+  body.add(box(0.12, 0.08, 0.05, amber, -0.83, -0.08, zFront + 0.04));
+  body.add(box(0.12, 0.08, 0.05, amber, 0.83, -0.08, zFront + 0.04));
+  body.add(box(0.3, 0.18, 0.05, tail, -0.6, -0.06, zBack + 0.01));
+  body.add(box(0.3, 0.18, 0.05, tail, 0.6, -0.06, zBack + 0.01));
+  // rear: licence plate and the trunk lid's gap
+  body.add(box(0.42, 0.13, 0.03, plate, 0, -0.1, zBack + 0.02));
+  body.add(box(1.5, 0.018, 0.02, well, 0, WELL_TOP_Y - 0.06, zBack + 0.005));
   // roof sign (London: small amber lamp at the front of the roof)
   const signMesh = london
     ? hull([[0.24, 1.04, -0.46], [0.24, 1.04, -0.26], [0.19, 1.17, -0.44], [0.19, 1.17, -0.28]], sign)
     : hull([[0.36, 0.7, 0.12], [0.36, 0.7, 0.44], [0.3, 0.94, 0.16], [0.3, 0.94, 0.4]], sign);
   signMesh.userData.sign = true;
+  // origin at the middle of its base (the damage code tilts it about that point)
+  const sb = (signMesh.geometry.computeBoundingBox(), signMesh.geometry.boundingBox!);
+  const base = new THREE.Vector3((sb.min.x + sb.max.x) / 2, sb.min.y, (sb.min.z + sb.max.z) / 2);
+  signMesh.geometry.translate(-base.x, -base.y, -base.z);
+  signMesh.position.copy(base);
   body.add(signMesh);
+  // lettering on the front and back faces
+  const sw = london ? 0.34 : 0.56;
+  const sh = london ? 0.1 : 0.17;
+  const signH = sb.max.y - sb.min.y;
+  const halfD = (sb.max.z - sb.min.z) / 2;
+  const tilt = Math.atan2(london ? 0.02 : 0.04, signH);
+  const letters = new THREE.MeshBasicMaterial({ map: signTexture() });
+  for (const s of [-1, 1]) {
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(sw, sh), letters);
+    p.position.set(0, signH * 0.5, s * (halfD - (london ? 0.01 : 0.02)) + s * 0.006);
+    p.rotation.set(-s * tilt, s < 0 ? Math.PI : 0, 0);
+    p.userData.noDent = true;
+    signMesh.add(p);
+  }
 
-  // wheels: 8-sided tyres, 5-sided hubs
-  const tireGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.32, 8);
+  // wheels: 12-sided tyres with a bevelled shoulder, dark rims, 6-sided chrome hubcaps
+  const tireGeo = new THREE.CylinderGeometry(wheelRadius * 0.93, wheelRadius * 0.93, 0.34, 12);
   tireGeo.rotateZ(Math.PI / 2);
-  const hubGeo = new THREE.CylinderGeometry(wheelRadius * 0.48, wheelRadius * 0.48, 0.34, 5);
+  const treadGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.26, 12);
+  treadGeo.rotateZ(Math.PI / 2);
+  const rimGeo = new THREE.CylinderGeometry(wheelRadius * 0.62, wheelRadius * 0.62, 0.35, 12);
+  rimGeo.rotateZ(Math.PI / 2);
+  const hubGeo = new THREE.CylinderGeometry(wheelRadius * 0.42, wheelRadius * 0.42, 0.37, 6);
   hubGeo.rotateZ(Math.PI / 2);
   const tireMat = mat(palette.tire);
-  const hubMat = mat(0xb8b2a6);
+  const rimMat = mat(0x4a4752);
+  const hubMat = gloss(0xc9c3b6, 0xb0aaa0, 60);
   const wheelPivots: THREE.Group[] = [];
   const wheelSpins: THREE.Group[] = [];
   for (const p of wheelLocal) {
@@ -172,6 +240,8 @@ export function buildTaxiMesh(wheelLocal: THREE.Vector3[], wheelRadius: number, 
     pivot.position.copy(p);
     const spin = new THREE.Group();
     spin.add(new THREE.Mesh(tireGeo, tireMat));
+    spin.add(new THREE.Mesh(treadGeo, tireMat));
+    spin.add(new THREE.Mesh(rimGeo, rimMat));
     spin.add(new THREE.Mesh(hubGeo, hubMat));
     pivot.add(spin);
     root.add(pivot);

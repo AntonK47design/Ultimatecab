@@ -1,5 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
+import { addGroundShade } from './Lighting';
 import { rules } from '../config/rules';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import { cityConfig as cfg, cityPitch as P } from '../config/city';
@@ -331,8 +332,11 @@ export class City {
     this.decor.build(this.scene); // before the static layer: decor adds its metal parts to it
     this.scene.add(this.staticM.buildChunks(flat));
     const facade = new THREE.MeshLambertMaterial({ vertexColors: true, map: windowTexture() });
+    addGroundShade(facade);
     this.scene.add(this.buildingM.buildChunks(facade));
-    this.scene.add(this.glassM.buildChunks(new THREE.MeshPhongMaterial({ vertexColors: true, map: glassTexture(), specular: 0x8899aa, shininess: 70 })));
+    const glass = new THREE.MeshPhongMaterial({ vertexColors: true, map: glassTexture(), specular: 0x8899aa, shininess: 70 });
+    addGroundShade(glass);
+    this.scene.add(this.glassM.buildChunks(glass));
     this.scene.add(this.glowM.buildChunks(new THREE.MeshBasicMaterial({ vertexColors: true })));
     this.cars.finish();
   }
