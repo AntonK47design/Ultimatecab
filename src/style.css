@@ -197,7 +197,7 @@ body:not(.playing) .speedo { display: none; }
 
 /* ---------- screens ---------- */
 .screens {
-  position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; overflow-y: auto;
+  position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; overflow: hidden;
   padding: calc(var(--safe-t) + 12px) calc(var(--safe-r) + 12px) calc(var(--safe-b) + 12px) calc(var(--safe-l) + 12px);
   background: rgba(91, 84, 112, 0.45);
 }
@@ -384,7 +384,6 @@ body:not(.playing) .speedo { display: none; }
 .dcard-lock { font-weight: 900; font-size: calc(var(--u) * 0.16); color: #ffe9a8; display: flex; align-items: center; gap: 4px; }
 .dcard-blurb { font-weight: 700; font-size: calc(var(--u) * 0.14); opacity: 0.9; line-height: 1.25; flex: 1; }
 .dcard-rule { font-weight: 900; font-size: max(12px, calc(var(--u) * 0.14)); color: #1a1720; background: #fff3c4; border-radius: 10px; padding: 4px 8px; line-height: 1.25; }
-.drule { font-weight: 800; font-size: max(13px, calc(var(--u) * 0.15)); color: #fff; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.35); max-width: calc(var(--u) * 6); margin-top: -4px; }
 .dcard-fare { font-weight: 900; font-size: calc(var(--u) * 0.16); color: var(--taxi); }
 
 /* daily bonus */
@@ -425,7 +424,7 @@ body:not(.playing) .speedo { display: none; }
 .garage { gap: calc(var(--u) * 0.14); }
 /* the car turns in 3D on the free side of the screen */
 .screens[data-screen='garage'] { background: linear-gradient(to left, rgba(43, 39, 51, 0.5), rgba(43, 39, 51, 0) 70%); }
-.screens[data-screen='garage'] > .garage { margin: auto 0 auto auto; width: min(52vw, calc(var(--u) * 7.4)); min-width: 0; max-height: calc(100% - var(--edge) * 2); overflow-y: auto; }
+.screens[data-screen='garage'] > .garage { margin: auto 0 auto auto; width: min(52vw, calc(var(--u) * 7.4)); min-width: 0; }
 .g-head { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
 .g-head h1 { margin: 0; }
 .g-head .btn { white-space: nowrap; min-width: 0; }

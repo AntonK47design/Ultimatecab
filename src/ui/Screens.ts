@@ -366,7 +366,7 @@ export class Screens {
 
   private districtChip() {
     const d = this.career.district;
-    return `<button class="district-chip" data-act="districts">${ICON_PIN}<span class="dname">${dname(d)}</span>${stars(this.career.stars(d))}<span class="dchange">${t('change')} ›</span></button><div class="drule">${t(`rule_${d.rule}` as StringKey)}</div>`;
+    return `<button class="district-chip" data-act="districts">${ICON_PIN}<span class="dname">${dname(d)}</span>${stars(this.career.stars(d))}<span class="dchange">${t('change')} ›</span></button>`;
   }
 
   // ------------------------------------------------------------ screens
@@ -402,7 +402,6 @@ export class Screens {
             </div>
             ${this.taskBlock('task-line')}
             <div class="hint">${t('goal')}<br>${t(touch ? 'controlsHintTouch' : 'controlsHint')}<br>${touch ? '' : t('mouseHint') + '<br>'}${t(touch ? 'driftHintTouch' : 'driftHint')}</div>
-            ${best > 0 ? `<div class="best">${t('best')} (${settings.roundMinutes} ${t('min')}): <b>${money(best)}</b></div>` : ''}
           </div>
           ${this.boardCard()}`;
         break;
@@ -606,6 +605,20 @@ export class Screens {
       case 'none':
         break;
     }
+    this.fit();
+  }
+
+  /** Menus never scroll: content that is too tall or wide for the screen is zoomed down to fit. */
+  fit() {
+    const kids = [...this.root.children].filter((k) => !/absolute|fixed/.test(getComputedStyle(k).position)) as HTMLElement[];
+    for (const k of kids) k.style.zoom = '';
+    if (this.root.classList.contains('hidden')) return;
+    for (let i = 0; i < 3; i++) {
+      const r = this.root;
+      const f = Math.min(r.clientHeight / r.scrollHeight, r.clientWidth / r.scrollWidth);
+      if (f >= 0.999) break;
+      for (const k of kids) k.style.zoom = String((Number(k.style.zoom) || 1) * f * 0.98);
+    }
   }
 
   /** Asks the platform for the global board: shows the tab once one exists, fills it when it is open. */
@@ -630,5 +643,6 @@ export class Screens {
           .map((e) => `<tr><td>${e.rank}.</td><td>${money(e.score)}</td><td colspan="2">${esc(e.name.slice(0, 18))}</td></tr>`)
           .join('')}</table>`
       : `<p>${t('noScores')}</p>`;
+    this.fit();
   }
 }

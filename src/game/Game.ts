@@ -745,6 +745,7 @@ export class Game {
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.renderer.setSize(w, h);
+    requestAnimationFrame(() => this.screens.fit());
     this.cam.camera.aspect = w / h;
     this.cam.camera.updateProjectionMatrix();
   }
