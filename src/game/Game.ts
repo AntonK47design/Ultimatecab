@@ -86,6 +86,8 @@ export class Game {
   private confetti: Confetti;
   private minimap: Minimap;
   private levelStartPending = false;
+  /** The very first round of a new player: no interstitial after it. */
+  private introRound = false;
   private column: LightColumn;
   /** gold column over the sight a tourist wants to see */
   private sightColumn: LightColumn;
@@ -289,6 +291,7 @@ export class Game {
       // very first start: straight into a 1-minute round, the menu comes after it
       this.toMenu();
       settings.roundMinutes = 1;
+      this.introRound = true;
       this.screens.hide();
       this.startRound();
     } else this.toMenu();
@@ -520,8 +523,13 @@ export class Game {
     });
   }
 
-  /** Interstitial at every natural pause (after a round); the SDK decides how often one is really shown. */
+  /** Interstitial at every natural pause after a round, except the intro round; the SDK decides how often one is really shown. */
   private maybeInterstitial() {
+    // a new player's first round ends in the first minute: never greet them with an ad
+    if (this.introRound) {
+      this.introRound = false;
+      return;
+    }
     if (this.state !== 'ended') return;
     this.platform.showInterstitial('round_end');
   }
