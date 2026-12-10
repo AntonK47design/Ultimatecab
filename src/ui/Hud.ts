@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { rules, type Wish } from '../config/rules';
 import { drawFace, drawWishIcon, type Look } from './icons';
-import { money, t } from './i18n';
+import { money, t, type StringKey } from './i18n';
 import { el } from './Overlay';
 
 interface Popup {
@@ -32,6 +32,7 @@ export class Hud {
   private face: HTMLCanvasElement;
   private wishIcon: HTMLCanvasElement;
   private wishLabel: HTMLDivElement;
+  private how: HTMLDivElement;
   private gauge: HTMLDivElement;
   private gaugeFill: HTMLDivElement;
   private address: HTMLDivElement;
@@ -70,6 +71,7 @@ export class Hud {
       <div class="hud-card-body">
         <div class="hud-wish"><canvas width="64" height="64"></canvas><div class="hud-wish-label"></div></div>
         <div class="hud-gauge"><div></div></div>
+        <div class="hud-how"></div>
         <div class="hud-address"></div>
       </div>`, this.root);
     this.face = this.card.querySelector('.hud-face')!;
@@ -78,6 +80,7 @@ export class Hud {
     this.gauge = this.card.querySelector('.hud-gauge')!;
     this.gaugeFill = this.card.querySelector('.hud-gauge div')!;
     this.address = this.card.querySelector('.hud-address')!;
+    this.how = this.card.querySelector('.hud-how')!;
 
     this.distEl = el('div', 'hud-dist hidden', '', this.root);
     this.toastEl = el('div', 'hud-toast hidden', '', this.root);
@@ -142,6 +145,7 @@ export class Hud {
     drawWishIcon(g, wish, 4, 4, 56);
     this.wishLabel.textContent = wish === 'tourist' ? t('sightseeing') : wish === 'grandpa' ? t('asleep') : t(wish);
     this.card.dataset.wish = wish;
+    this.how.textContent = wish === 'none' ? '' : t(`how_${wish}` as StringKey);
     this.gauge.classList.toggle('hidden', wish === 'none');
     this.address.textContent = '→ ' + address;
     this.card.classList.remove('hidden');
@@ -183,8 +187,10 @@ export class Hud {
     this.popups.push({ node, pos: at.clone().add(new THREE.Vector3(0, 2.2, 0)), age: 0, life: 1.6 });
   }
 
-  toast(text: string, cls = '', duration = 1.6) {
+  /** `sub` adds a smaller second line (e.g. what a passenger's wish asks of the driver). */
+  toast(text: string, cls = '', duration = 1.6, sub?: string) {
     this.toastEl.textContent = text;
+    if (sub) el('div', 'hud-toast-sub', '', this.toastEl).textContent = sub;
     this.toastEl.className = 'hud-toast ' + cls;
     void this.toastEl.offsetWidth;
     this.toastEl.classList.add('in');

@@ -909,7 +909,11 @@ export class Game {
 
   private updateTargets() {
     const target = this.state === 'playing' ? this.passengers?.target(this.taxi.renderPos) : null;
-    if (this.state === 'playing') this.minimap.update(this.taxi.renderPos, this.cam.camera, target ?? null);
+    if (this.state === 'playing') {
+      const ride = this.passengers?.ride;
+      const sight = ride?.wish === 'tourist' && ride.sight && !ride.sightSeen ? ride.sight.pos : null;
+      this.minimap.update(this.taxi.renderPos, this.cam.camera, target ?? null, sight);
+    }
     if (!target) {
       this.hud.setDistance(null, null, 'passenger', this.cam.camera);
       return;
@@ -1095,7 +1099,7 @@ export class Game {
     setTimeout(() => this.say('destination', r), 650);
     this.hud.showCard(r.look, r.wish, r.dest.address);
     this.hud.popup(r.dest.address, this.taxi.renderPos, 'speech');
-    this.hud.toast(t(r.wish), 'wish-' + r.wish, 1.4);
+    if (r.wish !== 'none') this.hud.toast(t(r.wish), 'wish wish-' + r.wish, 3.2, t(`how_${r.wish}` as StringKey));
     this.column.show(r.dest.pos);
     this.sightColumn.show(r.sight?.pos ?? null);
     this.snoreTimer = 2.2;

@@ -15,6 +15,7 @@ const COLORS = {
   water: '#3f8fc4',
   passenger: '#1fd1c1',
   destination: '#ff3d7f',
+  sight: '#ffd84a',
   taxi: '#ffc21a',
   ink: '#2b2733',
 };
@@ -88,7 +89,7 @@ export class Minimap {
     this.base = null;
   }
 
-  update(taxiPos: THREE.Vector3, camera: THREE.Camera, target: Marker | null) {
+  update(taxiPos: THREE.Vector3, camera: THREE.Camera, target: Marker | null, sight: THREE.Vector3 | null = null) {
     const css = this.canvas.clientWidth;
     if (!css || !this.base) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -113,42 +114,13 @@ export class Minimap {
     g.drawImage(this.base, -(taxiPos.x + this.baseHalf) * M.basePxPerMetre, -(taxiPos.z + this.baseHalf) * M.basePxPerMetre);
     g.restore();
 
-    // target: a dot, pinned to the rim with a pointer when it is further than the map shows
+    g.lineWidth = W * 0.02;
+    g.strokeStyle = COLORS.ink;
+    // the tourist's sight as a star, the target as a dot – pinned to the rim with a pointer when off the map
+    if (sight) this.marker(taxiPos, sight, theta, k, W, COLORS.sight, true);
     if (target) {
-      const dx = (target.pos.x - taxiPos.x) * k;
-      const dz = (target.pos.z - taxiPos.z) * k;
-      const c = Math.cos(theta);
-      const sn = Math.sin(theta);
-      let x = dx * c - dz * sn;
-      let y = dx * sn + dz * c;
-      const d = Math.hypot(x, y);
-      const rim = R - W * 0.08;
       const color = target.kind === 'passenger' ? COLORS.passenger : COLORS.destination;
-      g.lineWidth = W * 0.02;
-      g.strokeStyle = COLORS.ink;
-      g.fillStyle = color;
-      if (d > rim) {
-        x = (x / d) * rim;
-        y = (y / d) * rim;
-        const a = Math.atan2(y, x);
-        const L = W * 0.075;
-        g.save();
-        g.translate(R + x, R + y);
-        g.rotate(a);
-        g.beginPath();
-        g.moveTo(L, 0);
-        g.lineTo(-L * 0.7, L * 0.75);
-        g.lineTo(-L * 0.7, -L * 0.75);
-        g.closePath();
-        g.stroke();
-        g.fill();
-        g.restore();
-      } else {
-        g.beginPath();
-        g.arc(R + x, R + y, W * 0.05, 0, Math.PI * 2);
-        g.stroke();
-        g.fill();
-      }
+      this.marker(taxiPos, target.pos, theta, k, W, color, false);
     }
 
     // the taxi in the middle, always pointing up
@@ -159,10 +131,51 @@ export class Minimap {
     g.lineTo(R, R + T * 0.5);
     g.lineTo(R - T * 0.85, R + T);
     g.closePath();
-    g.lineWidth = W * 0.02;
-    g.strokeStyle = COLORS.ink;
     g.fillStyle = COLORS.taxi;
     g.stroke();
     g.fill();
+  }
+
+  private marker(from: THREE.Vector3, pos: THREE.Vector3, theta: number, k: number, W: number, color: string, star: boolean) {
+    const g = this.ctx;
+    const R = W / 2;
+    const dx = (pos.x - from.x) * k;
+    const dz = (pos.z - from.z) * k;
+    const c = Math.cos(theta);
+    const sn = Math.sin(theta);
+    let x = dx * c - dz * sn;
+    let y = dx * sn + dz * c;
+    const d = Math.hypot(x, y);
+    const rim = R - W * 0.08;
+    g.fillStyle = color;
+    g.save();
+    if (d > rim) {
+      x = (x / d) * rim;
+      y = (y / d) * rim;
+      const L = W * (star ? 0.06 : 0.075);
+      g.translate(R + x, R + y);
+      g.rotate(Math.atan2(y, x));
+      g.beginPath();
+      g.moveTo(L, 0);
+      g.lineTo(-L * 0.7, L * 0.75);
+      g.lineTo(-L * 0.7, -L * 0.75);
+      g.closePath();
+    } else if (star) {
+      const o = W * 0.075;
+      g.translate(R + x, R + y);
+      g.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const r = i % 2 ? o * 0.45 : o;
+        const a = -Math.PI / 2 + (i * Math.PI) / 5;
+        g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      g.closePath();
+    } else {
+      g.beginPath();
+      g.arc(R + x, R + y, W * 0.05, 0, Math.PI * 2);
+    }
+    g.stroke();
+    g.fill();
+    g.restore();
   }
 }
