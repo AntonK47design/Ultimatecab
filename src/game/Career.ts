@@ -3,7 +3,8 @@ import { careerConfig as cc, MAX_LEVEL, UPGRADES, type UpgradeId } from '../conf
 import { districts, districtById, type District, type DistrictId } from '../config/districts';
 import { Save } from './Save';
 import { vehicleConfig } from '../config/vehicle';
-import { cabDesignById, cabDesigns, defaultCab, type CabStyleId } from '../vehicle/cabDesigns';
+import { cabDesignById, defaultCab, type CabStyleId } from '../vehicle/cabDesigns';
+import { allVariants, defaultLook, findVariant, VARIANTS } from '../vehicle/variants';
 
 /** top speed from vehicle.ts before any garage vehicle or upgrade touches it (m/s) */
 const BASE_TOP_SPEED = vehicleConfig.maxSpeed;
@@ -25,9 +26,10 @@ interface CareerData {
   /** best money per round minute in each district */
   bestRate: Partial<Record<DistrictId, number>>;
   upgrades: Record<UpgradeId, number>;
-  /** body styles of the yellow cab bought, and the one in use */
+  /** looks bought (all vehicles, see variants.ts), the yellow cab's body style and the others' looks in use */
   styles: string[];
   style: string;
+  looks: Partial<Record<CarId, string>>;
   /** paint jobs bought in earlier versions (refunded once, then ignored) */
   paints?: string[];
   paint?: string;
@@ -46,6 +48,7 @@ const fresh = (): CareerData => ({
   upgrades: { engine: 0, tires: 0, meter: 0 },
   styles: [defaultCab],
   style: defaultCab,
+  looks: {},
   paintsRefunded: true,
   cars: ['cab'],
   car: 'cab',
@@ -75,7 +78,7 @@ export class Career {
     const raw = Save.get<Partial<CareerData>>('progress');
     if (raw && typeof raw === 'object') {
       const f = fresh();
-      this.d = { ...f, ...raw, upgrades: { ...f.upgrades, ...(raw.upgrades ?? {}) }, daily: { ...f.daily, ...(raw.daily ?? {}) } } as CareerData;
+      this.d = { ...f, ...raw, upgrades: { ...f.upgrades, ...(raw.upgrades ?? {}) }, daily: { ...f.daily, ...(raw.daily ?? {}) }, looks: { ...(raw.looks ?? {}) } } as CareerData;
       if (!Array.isArray(this.d.styles) || !this.d.styles.includes(defaultCab)) this.d.styles = [defaultCab, ...(Array.isArray(this.d.styles) ? this.d.styles : [])];
       if (!this.d.styles.includes(this.d.style)) this.d.style = defaultCab;
       // paint jobs became body styles: give back what was spent on paints, once
@@ -100,7 +103,7 @@ export class Career {
   unlockAll() {
     for (const d of districts) this.d.bestRate[d.id] = Math.max(this.d.bestRate[d.id] ?? 0, d.starGoals[2]);
     for (const u of UPGRADES) this.d.upgrades[u] = MAX_LEVEL;
-    this.d.styles = cabDesigns.map((c) => c.id);
+    this.d.styles = allVariants().map((v) => v.id);
     this.d.cars = cars.map((c) => c.id);
     this.d.bank += 100000;
     this.save();
@@ -201,20 +204,29 @@ export class Career {
     return cabDesignById(this.d.style).id;
   }
 
-  ownsStyle(id: string) {
-    return this.d.styles.includes(id);
+  /** The look in use for a vehicle (variants.ts). */
+  look(car: CarId): string {
+    if (car === 'cab') return this.style;
+    const id = this.d.looks[car];
+    return id && VARIANTS[car].some((v) => v.id === id) && this.ownsStyle(id) ? id : defaultLook[car];
   }
 
-  /** Buy (if needed) and select a body style; it is for the yellow cab, so that becomes the vehicle. */
-  chooseStyle(id: CabStyleId) {
-    const s = cabDesigns.find((c) => c.id === id);
-    if (!s) return false;
+  /** Bought, or free with its vehicle. */
+  ownsStyle(id: string) {
+    return this.d.styles.includes(id) || findVariant(id)?.price === 0;
+  }
+
+  /** Buy (if needed) and select a look; its vehicle (which must be owned) becomes the one in use. */
+  chooseLook(id: string) {
+    const v = findVariant(id);
+    if (!v || !this.ownsCar(v.car)) return false;
     if (!this.ownsStyle(id)) {
-      if (!this.spend(s.price)) return false;
+      if (!this.spend(v.price)) return false;
       this.d.styles.push(id);
     }
-    this.d.style = id;
-    this.d.car = 'cab';
+    if (v.car === 'cab') this.d.style = id;
+    else this.d.looks[v.car] = id;
+    this.d.car = v.car;
     this.trial = null;
     this.save();
     return true;

@@ -5,7 +5,7 @@ import type { ScoreEntry, Scores } from '../game/Scores';
 import type { Career } from '../game/Career';
 import { rules } from '../config/rules';
 import { careerConfig, MAX_LEVEL, UPGRADES, type UpgradeId } from '../config/career';
-import { cabDesigns, cabSilhouette, type CabStyleId } from '../vehicle/cabDesigns';
+import { VARIANTS } from '../vehicle/variants';
 import { districts, type District, type DistrictId } from '../config/districts';
 import { cars, type CarId } from '../config/cars';
 import { saveSettings, settings, type Quality } from '../game/Settings';
@@ -226,7 +226,7 @@ export class Screens {
         this.show('garage');
         break;
       case 'style':
-        if (this.career.chooseStyle(btn.dataset.s as CabStyleId)) {
+        if (this.career.chooseLook(btn.dataset.s!)) {
           if (btn.dataset.buy) track('style_bought', { item_id: btn.dataset.s! });
           this.hooks.garageChanged();
           if (btn.dataset.buy) this.hooks.moneySfx();
@@ -460,16 +460,25 @@ export class Screens {
               ${price === null ? `<span class="chip">${t('maxed')}</span>` : `<button class="btn small buy" data-act="upgrade" data-u="${u}" ${c.bank >= price ? '' : 'disabled'}>${money(price)}</button>`}
             </div>`;
         }).join('');
-        const styles = cabDesigns
-          .map((s) => {
-            const own = c.ownsStyle(s.id);
-            const on = c.car.id === 'cab' && c.style === s.id;
-            const can = own || c.bank >= s.price;
-            return `<button class="paint style ${on ? 'on' : ''}" data-act="style" data-s="${s.id}" ${own ? '' : 'data-buy="1"'} ${can ? '' : 'disabled'}>
-                ${cabSilhouette(s)}
-                <span class="pname">${t(`style_${s.id}` as StringKey)}</span>
-                <span class="pprice">${on ? t('equipped') : own ? t('choose') : money(s.price)}</span>
+        // looks of every vehicle, the one in use first; a vehicle's looks unlock once it is bought
+        const order = [c.car.id, ...cars.map((m) => m.id).filter((id) => id !== c.car.id)];
+        const styles = order
+          .map((carId) => {
+            const hasCar = c.ownsCar(carId);
+            const cards = VARIANTS[carId]
+              .map((v) => {
+                const own = c.ownsStyle(v.id);
+                const on = c.car.id === carId && c.look(carId) === v.id;
+                const can = hasCar && (own || c.bank >= v.price);
+                const tint = v.color === null ? '' : ` style="color:#${v.color.toString(16).padStart(6, '0')}"`;
+                return `<button class="paint style ${on ? 'on' : ''}"${tint} data-act="style" data-s="${v.id}" ${own ? '' : 'data-buy="1"'} ${can ? '' : 'disabled'}>
+                ${v.silhouette()}
+                <span class="pname">${t(`style_${v.id}` as StringKey)}</span>
+                <span class="pprice">${on ? t('equipped') : !hasCar ? '🔒' : own ? t('choose') : money(v.price)}</span>
               </button>`;
+              })
+              .join('');
+            return `<div class="look-sec"><h3>${t(`car_${carId}` as StringKey)}${hasCar ? '' : ` <small>${t('lookLocked')}</small>`}</h3><div class="paints styles">${cards}</div></div>`;
           })
           .join('');
         const ads = this.hooks.hasAds();
@@ -513,7 +522,7 @@ export class Screens {
             : this.garageTab === 'tuning'
               ? `${ups}<p class="g-hint">${t('tuningFor')}</p>`
               : this.garageTab === 'styles'
-                ? `<div class="paints styles">${styles}</div><p class="g-hint">${t('stylesFor')}</p>`
+                ? `${styles}<p class="g-hint">${t('stylesFor')}</p>`
                 : `<div class="shop">${shop}</div>`;
         const cashAd = ads && this.garageAdsLeft > 0 ? `<button class="btn small ad" data-act="garageCash">▶ +${money(careerConfig.garageAdCash)}</button>` : '';
         this.root.innerHTML = `

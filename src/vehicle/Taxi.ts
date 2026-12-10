@@ -12,19 +12,20 @@ import {
 } from '../world/physics';
 import { Gearbox } from './Gearbox';
 import { Spring } from './Spring';
-import { BODY_PIVOT_Y, buildBlobShadow, buildTaxiMesh, type TaxiMesh } from './taxiMesh';
-import { buildVespaMesh } from './vespaMesh';
+import { BODY_PIVOT_Y, buildBlobShadow, type TaxiMesh } from './taxiMesh';
+import { buildVespaMesh, vespaDesignById } from './vespaMesh';
 import { buildCab } from './cabBuilder';
 import { currentCabDesign } from './cabDesigns';
+import { londonDesignById } from './londonDesigns';
 import { cars, type CarModel } from '../config/cars';
 
 const DEG = Math.PI / 180;
 
-/** Body mesh for a garage vehicle: the yellow cab comes from the design catalogue (cabDesigns.ts). */
-function buildCarMesh(id: string, locals: THREE.Vector3[], wheelRadius: number, style: string): TaxiMesh {
-  if (id === 'vespa') return buildVespaMesh(locals, wheelRadius);
-  if (id === 'london') return buildTaxiMesh(locals, wheelRadius, true);
-  return buildCab(currentCabDesign(style), locals, wheelRadius);
+/** Body mesh for a garage vehicle in one of its looks (variants.ts). */
+function buildCarMesh(id: string, locals: THREE.Vector3[], wheelRadius: number, look: string): TaxiMesh {
+  if (id === 'vespa') return buildVespaMesh(locals, wheelRadius, vespaDesignById(look));
+  if (id === 'london') return buildCab(londonDesignById(look), locals, wheelRadius);
+  return buildCab(currentCabDesign(look), locals, wheelRadius);
 }
 
 /** Door swing: a spring with a little overshoot when it flies open, and a firm shut. */
@@ -146,7 +147,7 @@ export class Taxi {
       longSpeed: 0,
     }));
 
-    this.mesh = buildCarMesh('cab', locals, cfg.wheelRadius, this.cabStyle);
+    this.mesh = buildCarMesh('cab', locals, cfg.wheelRadius, this.look);
     scene.add(this.mesh.root);
     this.shadow = buildBlobShadow(1, 1);
     this.shadow.geometry.scale(M.shadow[0], 1, M.shadow[1]);
@@ -175,13 +176,13 @@ export class Taxi {
    * Swaps the vehicle (garage): body mesh, colliders, wheel positions and mass.
    * The handling values in vehicleConfig must already be set for the new model.
    */
-  /** body style of the yellow cab (cabDesigns.ts) */
-  cabStyle = 'classic';
+  /** look of the current vehicle (variants.ts) */
+  look = 'classic';
 
-  /** Switch vehicle, or the cab's body style: new colliders and body mesh. */
-  setModel(model: CarModel, style = this.cabStyle) {
-    if (model === this.model && style === this.cabStyle) return;
-    this.cabStyle = style;
+  /** Switch vehicle, or its look: new colliders and body mesh. */
+  setModel(model: CarModel, look = this.look) {
+    if (model === this.model && look === this.look) return;
+    this.look = look;
     this.model = model;
     for (const c of this.colliders) this.world.removeCollider(c, false);
     this.colliders.length = 0;
@@ -196,7 +197,7 @@ export class Taxi {
       }
     });
     const locals = this.wheels.map((w) => w.local.clone());
-    this.mesh = buildCarMesh(model.id, locals, cfg.wheelRadius, this.cabStyle);
+    this.mesh = buildCarMesh(model.id, locals, cfg.wheelRadius, this.look);
     this.doorState = [];
     scene?.add(this.mesh.root);
     const g = this.shadow.geometry as THREE.PlaneGeometry;

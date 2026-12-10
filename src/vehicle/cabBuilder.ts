@@ -66,6 +66,45 @@ function signTex(text: string, bg: string, fg: string) {
 
 // ------------------------------------------------------------------ geometry helpers
 
+/** Mirror image of a right-side part; prints (material.userData.flipU) still read left to right. */
+function mirrorFor(m: THREE.Material, g: THREE.BufferGeometry) {
+  const r = mirrorX(g);
+  const uv = r.getAttribute('uv') as THREE.BufferAttribute | undefined;
+  if (m.userData.flipU && uv) for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i));
+  return r;
+}
+
+/** advert printed along the side: big title, a line below, a crescent moon and stars */
+function wrapTex(w: NonNullable<CabDesign['wrap']>) {
+  return canvasTex('wrap:' + w.text + w.bg, 1024, 160, (g) => {
+    g.fillStyle = w.bg;
+    g.fillRect(0, 0, 1024, 160);
+    g.fillStyle = w.accent;
+    g.beginPath();
+    g.arc(905, 70, 46, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = w.bg;
+    g.beginPath();
+    g.arc(928, 56, 42, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = w.accent;
+    for (const [x, y, r] of [
+      [820, 40, 5],
+      [980, 120, 4],
+      [850, 128, 3],
+    ])
+      g.fillRect(x - r, y - r, r * 2, r * 2);
+    g.fillStyle = w.ink;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = '900 78px Nunito, Arial Black, sans-serif';
+    g.fillText(w.text, 470, 66);
+    g.font = '800 32px Nunito, Arial, sans-serif';
+    g.fillStyle = w.accent;
+    g.fillText(w.sub, 470, 126);
+  });
+}
+
 /** Collects parts per material and merges them into one mesh each (few draw calls). */
 class Bucket {
   private m = new Map<THREE.Material, THREE.BufferGeometry[]>();
@@ -74,7 +113,7 @@ class Bucket {
     const ng = g.index ? g.toNonIndexed() : g;
     for (const k of Object.keys(ng.attributes)) if (!['position', 'normal', 'uv'].includes(k)) ng.deleteAttribute(k);
     list.push(ng);
-    if (both) list.push(mirrorX(ng));
+    if (both) list.push(mirrorFor(material, ng));
     this.m.set(material, list);
   }
   flush(parent: THREE.Object3D) {
@@ -106,7 +145,8 @@ export function buildCab(d: CabDesign, wheelLocal: THREE.Vector3[], wheelRadius:
   const zMax = Math.max(...zs);
 
   // ---------------- materials
-  const paint = gloss(palette.taxi, 0x4a4436, 34);
+  // a warm sheen suits the yellow; dark paints get a neutral one (a warm one turns them brown)
+  const paint = gloss(palette.taxi, d.paint === undefined ? 0x4a4436 : 0x3c3c40, 34);
   paint.vertexColors = true;
   const glass = gloss(0x263044, 0x9aaac0, 80);
   const frame = mat(0x1d1b22);
@@ -118,6 +158,12 @@ export function buildCab(d: CabDesign, wheelLocal: THREE.Vector3[], wheelRadius:
   const amber = mat(0xffa53a, 0x6a3a08);
   const plateM = mat(0xf2eee4);
   const checker = new THREE.MeshLambertMaterial({ map: checkerTex() });
+  const gold = gloss(0xd9b45a, 0x9a8040, 50);
+  const wrapM = d.wrap ? new THREE.MeshLambertMaterial({ map: wrapTex(d.wrap) }) : dark;
+  if (d.wrap) {
+    wrapM.map!.wrapS = THREE.ClampToEdgeWrapping;
+    wrapM.userData.flipU = true;
+  }
 
   // ---------------- width of the body at height y and length z
   const taperK = (y: number) => 1 - d.taper * smooth(d.belt, d.roof, y);
@@ -337,9 +383,11 @@ export function buildCab(d: CabDesign, wheelLocal: THREE.Vector3[], wheelRadius:
   const zA = zMin + d.endLen;
   const zB = zMax - d.endLen;
   for (const st of d.stripes) {
-    const m = st.kind === 'checker' ? checker : st.kind === 'chrome' ? chrome : dark;
+    const m = st.kind === 'checker' ? checker : st.kind === 'chrome' ? chrome : st.kind === 'gold' ? gold : st.kind === 'wrap' ? wrapM : dark;
     const h = st.y1 - st.y0;
-    const uv = (z: number, y: number): [number, number] => [z / (h * 2), (y - st.y0) / h];
+    // the advert spans the whole band once (read from the rear to the front on the right side,
+    // flipped on the left); patterns repeat every two band heights
+    const uv = (z: number, y: number): [number, number] => (st.kind === 'wrap' ? [(zB - z) / (zB - zA), (y - st.y0) / h] : [z / (h * 2), (y - st.y0) / h]);
     const segs: [number, number, 'front' | 'rear' | null][] = [
       [zA, d.frontDoor[0] + gap, null],
       [d.frontDoor[0] + gap, d.frontDoor[1] - gap, 'front'],
@@ -483,7 +531,7 @@ export function buildCab(d: CabDesign, wheelLocal: THREE.Vector3[], wheelRadius:
       pivot.position.set(hx, 0, z0);
       const b = new Bucket();
       for (const { m, g } of doorParts[which]) {
-        const gg = side > 0 ? g.clone() : mirrorX(g);
+        const gg = side > 0 ? g.clone() : mirrorFor(m, g);
         gg.translate(-hx, 0, -z0);
         b.add(m, gg);
       }
@@ -535,5 +583,5 @@ export function buildCab(d: CabDesign, wheelLocal: THREE.Vector3[], wheelRadius:
     wheelSpins.push(spin);
   }
 
-  return { root, bodyPivot, body, wheelPivots, wheelSpins, paint, wellTop: archY + archR, doors };
+  return { root, bodyPivot, body, wheelPivots, wheelSpins, paint, wellTop: archY + archR, doors, paintColor: d.paint };
 }

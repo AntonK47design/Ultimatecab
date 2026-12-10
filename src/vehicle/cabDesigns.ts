@@ -10,7 +10,7 @@ export type CabStyleId = 'classic' | 'seventies' | 'fifties' | 'modern';
 export type ProfileStep = P | { q: P; to: P };
 
 export interface CabDesign {
-  id: CabStyleId;
+  id: string;
   name: string;
   /** garage price (unlock) */
   price: number;
@@ -43,7 +43,13 @@ export interface CabDesign {
   frontDoor: [number, number];
   rearDoor: [number, number];
   /** bands along the sides */
-  stripes: { y0: number; y1: number; kind: 'checker' | 'chrome' | 'dark' }[];
+  stripes: { y0: number; y1: number; kind: 'checker' | 'chrome' | 'dark' | 'gold' | 'wrap' }[];
+  /** advert printed on the 'wrap' band (both sides, reads the right way round) */
+  wrap?: { text: string; sub: string; bg: string; ink: string; accent: string };
+  /** body colour; without it the vehicle's colour (cars.ts) */
+  paint?: number;
+  /** axle positions for the garage silhouette (default: the yellow cab's) */
+  axles?: [number, number];
   /** checker band along the roof edge [y0, y1] */
   roofChecker?: [number, number];
   /** z of the front and rear faces (lights, grille) */
@@ -344,7 +350,7 @@ const modern: CabDesign = {
 export const cabDesigns: CabDesign[] = [classic, seventies, fifties, modern];
 export const defaultCab: CabStyleId = 'classic';
 
-export const cabDesignById = (id: string) => cabDesigns.find((c) => c.id === id) ?? cabDesigns.find((c) => c.id === defaultCab)!;
+export const cabDesignById = (id: string) => (cabDesigns.find((c) => c.id === id) ?? cabDesigns.find((c) => c.id === defaultCab)!) as CabDesign & { id: CabStyleId };
 
 /** The design to build: `?cab=<id>` (testing) or the style chosen in the garage. */
 export function currentCabDesign(style: string = defaultCab): CabDesign {
@@ -368,7 +374,8 @@ export function cabSilhouette(d: CabDesign): string {
   const { r, cy } = d.arch;
   const w = Math.sqrt(r * r - (d.bottom - cy) ** 2);
   const a0 = Math.atan2(d.bottom - cy, w);
-  for (const za of [1.38, -1.42]) {
+  const [zF, zR] = d.axles ?? [-1.42, 1.38];
+  for (const za of [zR, zF]) {
     pts.push([za + w, d.bottom]);
     for (let i = 0; i <= 10; i++) {
       const a = a0 + ((Math.PI - 2 * a0) * i) / 10;
@@ -381,8 +388,8 @@ export function cabSilhouette(d: CabDesign): string {
   const cz = g.reduce((s, p) => s + p[0], 0) / g.length;
   const gy = g.reduce((s, p) => s + p[1], 0) / g.length;
   const glass = g.map(([z, y]): P => [cz + (z - cz) * 0.86, gy + (y - gy) * 0.8]);
-  const wheels = [-1.42, 1.38].map((z) => `<circle cx="${z}" cy="0.4" r="0.42" fill="#26242b"/><circle cx="${z}" cy="0.4" r="0.2" fill="${d.wheel === 'whitewall' ? '#f1ede2' : '#b9bcc2'}"/>`).join('');
+  const wheels = [zF, zR].map((z) => `<circle cx="${z}" cy="0.4" r="0.42" fill="#26242b"/><circle cx="${z}" cy="0.4" r="0.2" fill="${d.wheel === 'whitewall' ? '#f1ede2' : '#b9bcc2'}"/>`).join('');
   const pillars = d.pillars.map((p) => `<rect x="${p.z - p.w / 2}" y="${-(d.roof - 0.03)}" width="${p.w}" height="${d.roof - d.belt}" fill="currentColor"/>`).join('');
   const signY = -(d.sign.y + d.sign.h);
-  return `<svg class="sil" viewBox="-2.45 -1.35 4.9 2.25" aria-hidden="true"><path d="${path(pts)}" fill="currentColor" stroke="#2b2733" stroke-width="0.05" stroke-linejoin="round"/><path d="${path(glass)}" fill="#263044"/>${pillars}<rect x="${d.sign.z - d.sign.w / 2}" y="${signY}" width="${d.sign.w}" height="${d.sign.h}" rx="0.04" fill="#fff3c4" stroke="#2b2733" stroke-width="0.03"/>${wheels}</svg>`;
+  return `<svg class="sil" viewBox="-2.45 -1.35 4.9 2.25" aria-hidden="true"><path d="${path(pts)}" fill="currentColor" stroke="#2b2733" stroke-width="0.05" stroke-linejoin="round"/><path d="${path(glass)}" fill="#263044"/>${pillars}<rect x="${d.sign.z - d.sign.w / 2}" y="${signY}" width="${d.sign.w}" height="${d.sign.h}" rx="0.04" fill="#${d.sign.color.toString(16).padStart(6, '0')}" stroke="#2b2733" stroke-width="0.03"/>${wheels}</svg>`;
 }

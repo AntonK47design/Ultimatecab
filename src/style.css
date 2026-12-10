@@ -479,6 +479,9 @@ body:not(.playing) .speedo { display: none; }
 .paint[disabled] .pprice { color: #8a3b2e; opacity: 1; }
 /* cab body styles: side silhouettes in the taxi yellow */
 .paint.style { color: var(--taxi); }
+.look-sec { width: 100%; margin-bottom: 10px; }
+.look-sec h3 { margin: 2px 0 6px; font-size: 15px; text-align: left; }
+.look-sec h3 small { font-weight: 600; opacity: 0.6; font-size: 12px; }
 .paint.style .pname, .paint.style .pprice { color: var(--ink); }
 .sil { width: 92%; height: auto; aspect-ratio: 4.9 / 2.25; }
 .paint[disabled] .sil { opacity: 0.45; }

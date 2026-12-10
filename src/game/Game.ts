@@ -465,7 +465,7 @@ export class Game {
     }, 60);
   }
 
-  /** Garage vehicle, cab body style and upgrades → car values and body. */
+  /** Garage vehicle, its look and upgrades → car values and body. */
   private applyGarage() {
     const c = this.career;
     const model = c.car;
@@ -480,16 +480,17 @@ export class Game {
     cameraConfig.distance = BASE_CAM.distance * model.camScale;
     cameraConfig.height = BASE_CAM.height * model.camScale;
     cameraConfig.roofHeight = model.id === 'london' ? 1.15 : model.id === 'vespa' ? 0.7 : BASE_CAM.roofHeight;
-    if (this.taxi.model !== model || this.taxi.cabStyle !== c.style) {
+    const look = c.look(model.id);
+    if (this.taxi.model !== model || this.taxi.look !== look) {
       this.coreObjs?.delete(this.taxi.mesh.root);
-      this.taxi.setModel(model, c.style);
+      this.taxi.setModel(model, look);
       this.coreObjs?.add(this.taxi.mesh.root);
       this.damage.bind(this.taxi.mesh, model.bodyHalf);
       this.chassisHandles = new Set(this.taxi.colliders.map((col) => col.handle));
       this.keepBodies.add(this.taxi.body.handle);
     }
     this.taxi.applyMassProperties();
-    this.taxi.mesh.paint.color.setHex(model.color);
+    this.taxi.mesh.paint.color.setHex(this.taxi.mesh.paintColor ?? model.color);
     this.applyPerks();
   }
 
