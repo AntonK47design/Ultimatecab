@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { cityConfig as cfg } from '../config/city';
 import { minimapConfig as M } from '../config/minimap';
 import type { City } from '../world/City';
-import { roundaboutConfig } from '../world/RoadFeatures';
+import { curveConfig, overpassConfig, RoadLayout, roundaboutConfig } from '../world/RoadFeatures';
 
 type Marker = { pos: THREE.Vector3; kind: 'passenger' | 'destination' };
 
@@ -13,6 +13,7 @@ const COLORS = {
   plaza: '#c9b99f',
   yard: '#a39b8f',
   road: '#e9e6ef',
+  bridge: '#c9c2d8',
   water: '#3f8fc4',
   passenger: '#1fd1c1',
   destination: '#ff3d7f',
@@ -82,6 +83,37 @@ export class Minimap {
         g.roundRect(px(cx - B / 2), px(cz - B / 2), B * S, B * S, city.roads.blockCorners(i, j).map((r) => Math.max(3, r) * S));
         g.fill();
       }
+    }
+    // curve roads through blocks
+    g.strokeStyle = COLORS.road;
+    g.lineWidth = curveConfig.width * S;
+    for (let i = 0; i < cfg.blocks; i++) {
+      for (let j = 0; j < cfg.blocks; j++) {
+        const c = city.roads.curveAt(i, j);
+        if (c < 0) continue;
+        const [sx, sz] = RoadLayout.cornerSign(c);
+        const cx = city.blockCenter(i);
+        const cz = city.blockCenter(j);
+        g.save();
+        g.beginPath();
+        g.rect(px(cx - B / 2), px(cz - B / 2), B * S, B * S);
+        g.clip();
+        g.beginPath();
+        g.arc(px(cx + (sx * B) / 2), px(cz + (sz * B) / 2), curveConfig.radius * S, 0, Math.PI * 2);
+        g.stroke();
+        g.restore();
+      }
+    }
+    // overpasses: the raised road drawn over the crossing, edged dark
+    for (const o of city.roads.overpasses) {
+      const L = overpassConfig.rampEnd * 2;
+      const Wd = cfg.roadWidth;
+      const [w, h] = o.axis === 'x' ? [L, Wd] : [Wd, L];
+      g.fillStyle = COLORS.bridge;
+      g.fillRect(px(o.x - w / 2), px(o.z - h / 2), w * S, h * S);
+      g.strokeStyle = COLORS.ink;
+      g.lineWidth = 1.2 * S;
+      g.strokeRect(px(o.x - w / 2), px(o.z - h / 2), w * S, h * S);
     }
     // roundabouts: the island in the middle of the crossing
     for (const [i, j] of city.roads.roundabouts) {

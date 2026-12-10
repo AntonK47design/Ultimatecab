@@ -39,7 +39,7 @@ Werbung, Ranglisten, Käufe, Analytics, Sprache und YouTube-Regeln: siehe [`docs
 | `src/vehicle/` | Fahrzeug (Raycast-Fahrwerk, Drift, Karosserie-Feder), Getriebe, Modelle (Yellow Cab, London-Taxi, Vespa), Schäden |
 | `src/audio/` | `AudioEngine` (Busse, Ducking, Pause, Lautstärke), `Samples` (lädt die Aufnahmen), `VehicleAudio`, `GameSfx`, `Voices`, `Ambience`, `Music` |
 | `src/camera/` | Verfolgerkamera |
-| `src/world/` | Stadt (Stadtteile, Wahrzeichen, Tunneltore, Kreisel und abgerundete Ecken in `RoadFeatures.ts`), Verkehr, Passanten, Requisiten, Kollisionsgruppen |
+| `src/world/` | Stadt (Stadtteile, Wahrzeichen, Tunneltore, Kreisel, Brücken mit Unterführung, Bogenstraßen und abgerundete Ecken in `RoadFeatures.ts`), Verkehr, Passanten, Requisiten, Kollisionsgruppen |
 | `src/passengers/` | Fahrgäste, Wünsche (Eilig, Torte, Party, Tourist, Schlafender Opa), Fahrpreis |
 | `src/input/`, `src/ui/` | Tastatur, Touch-Knöpfe, Overlays, Texte (EN/DE) |
 | `src/game/` | Spielschleife (feste 60-Hz-Physik, interpolierte Darstellung), Karriere, Ranglisten, Speichern |

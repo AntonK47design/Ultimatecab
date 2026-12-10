@@ -1,11 +1,12 @@
-import { cityConfig as cfg } from '../config/city';
+import { cityConfig as cfg, cityPitch as P } from '../config/city';
 import { decorConfig } from '../config/decor';
 import type { District } from '../config/districts';
 import { rng } from './Merger';
 
 /**
- * Road features that sit on the grid without changing it: roundabouts in place of a crossing and
- * rounded block corners. Placed by hand per district (config/districts.ts); this module turns the
+ * Road features that sit on the grid without changing it: roundabouts in place of a crossing,
+ * rounded block corners, overpasses (one road climbs over a crossing, the other passes underneath)
+ * and curve roads (a quarter-circle street through a block, round one of its corners). Placed by hand per district (config/districts.ts); this module turns the
  * config into a lookup for the city, the traffic and the minimap, and checks the placement rules.
  */
 export const roundaboutConfig = {
@@ -21,15 +22,66 @@ export const roundaboutConfig = {
   cornerRadius: 6,
 };
 
+/**
+ * Overpass: the road along `axis` rises from the neighbouring crossings to a deck over the crossing;
+ * the cross road stays on the ground and runs under the deck. Profile lengths are measured along
+ * the road from the crossing centre.
+ */
+export const overpassConfig = {
+  /** deck top (m); the clearance underneath is this minus the deck thickness */
+  height: 5.4,
+  deckThickness: 0.9,
+  /** deck (flat) half length: just over the cross road */
+  deckHalf: cfg.roadWidth / 2 + 1,
+  /** the ramp ends at the edge of the neighbouring crossing */
+  rampEnd: P - cfg.roadWidth / 2,
+  /** share of the ramp that is rounded at the top and the bottom */
+  blend: 0.2,
+  /** parapet height on the ramps and the deck */
+  parapet: 0.9,
+};
+
+/** Curve road through a block: centre-line radius round the block corner, and the road width. */
+export const curveConfig = {
+  radius: cfg.blockSize / 2,
+  width: 9,
+};
+
+export type Axis = 'x' | 'z';
+export interface Overpass {
+  node: [number, number];
+  axis: Axis;
+  /** world centre of the crossing */
+  x: number;
+  z: number;
+}
+
 const N = cfg.blocks;
 const key = (i: number, j: number) => `${i},${j}`;
+const roadCoord = (k: number) => k * P - (N / 2) * P;
+
+/** Height of an overpass road at distance d (along the road) from its crossing. */
+export function overpassProfile(d: number) {
+  const O = overpassConfig;
+  d = Math.abs(d);
+  if (d <= O.deckHalf) return O.height;
+  if (d >= O.rampEnd) return 0;
+  const s = (O.rampEnd - d) / (O.rampEnd - O.deckHalf);
+  const a = O.blend;
+  const f = s < a ? (s * s) / (2 * a * (1 - a)) : s > 1 - a ? 1 - ((1 - s) * (1 - s)) / (2 * a * (1 - a)) : (s - a / 2) / (1 - a);
+  return O.height * f;
+}
 
 export class RoadLayout {
   private rb = new Set<string>();
   private rounded = new Set<string>();
   readonly roundabouts: [number, number][];
+  readonly overpasses: Overpass[];
+  private curves = new Map<string, number>();
 
   constructor(readonly district: District) {
+    this.overpasses = district.overpasses.map((o) => ({ ...o, x: roadCoord(o.node[0]), z: roadCoord(o.node[1]) }));
+    for (const c of district.curves) this.curves.set(key(...c.block), c.corner);
     this.roundabouts = district.roundabouts.filter(([i, j]) => i > 0 && j > 0 && i < N && j < N);
     for (const [i, j] of this.roundabouts) {
       this.rb.add(key(i, j));
@@ -38,12 +90,68 @@ export class RoadLayout {
     // a share of the other crossings gets rounded corners (own RNG: the rest of the city stays as it was)
     const rand = rng(district.seed + 303);
     for (let i = 0; i <= N; i++) for (let j = 0; j <= N; j++) if (rand() < district.roundCorners) this.rounded.add(key(i, j));
+    // the ramps fill the road right up to the block corners there
+    for (const o of this.overpasses) this.rounded.delete(key(...o.node));
     for (const msg of checkLayout(district)) console.warn(`[roads] ${district.id}: ${msg}`);
   }
 
   /** Is the crossing at road node (i, j) a roundabout? */
   isRoundabout(i: number, j: number) {
     return this.rb.has(key(i, j));
+  }
+
+  /** The axis of the overpass at road node (i, j), or null. */
+  overpassAt(i: number, j: number): Axis | null {
+    return this.overpasses.find((o) => o.node[0] === i && o.node[1] === j)?.axis ?? null;
+  }
+
+  /** Corner signs (sx, sz) of corner index 0..3. */
+  static cornerSign(c: number): [number, number] {
+    return ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as [number, number][])[c];
+  }
+
+  /** Is (x, z) on (or within `margin` of) a curve road? Keeps sidewalk props out of its mouths. */
+  inCurve(x: number, z: number, margin = 1) {
+    const h = cfg.blockSize / 2;
+    for (const [k, c] of this.curves) {
+      const [i, j] = k.split(',').map(Number);
+      const bx = roadCoord(i) + P / 2;
+      const bz = roadCoord(j) + P / 2;
+      if (Math.abs(x - bx) > h + margin || Math.abs(z - bz) > h + margin) continue;
+      const [sx, sz] = RoadLayout.cornerSign(c);
+      const r = Math.hypot(x - (bx + sx * h), z - (bz + sz * h));
+      if (Math.abs(r - curveConfig.radius) <= curveConfig.width / 2 + margin) return true;
+    }
+    return false;
+  }
+
+  /** Curve road in block (i, j): the corner it runs round (0 −x−z, 1 +x−z, 2 +x+z, 3 −x+z), or −1. */
+  curveAt(i: number, j: number) {
+    return this.curves.get(key(i, j)) ?? -1;
+  }
+
+  /**
+   * Road height at (x, z) for something driving along x (`alongX`) or along z: an overpass only lifts
+   * traffic on its own road, the cross road underneath stays at 0.
+   */
+  height(x: number, z: number, alongX: boolean) {
+    for (const o of this.overpasses) {
+      if ((o.axis === 'x') !== alongX) continue;
+      const along = o.axis === 'x' ? x - o.x : z - o.z;
+      const lat = o.axis === 'x' ? z - o.z : x - o.x;
+      if (Math.abs(lat) <= cfg.roadWidth / 2 + 0.5 && Math.abs(along) < overpassConfig.rampEnd) return overpassProfile(along);
+    }
+    return 0;
+  }
+
+  /** Is (x, z) on an overpass road (ramps and deck, the road along `axis`, or any if omitted)? */
+  onOverpass(x: number, z: number, axis?: Axis) {
+    return this.overpasses.some((o) => {
+      if (axis && o.axis !== axis) return false;
+      const along = o.axis === 'x' ? x - o.x : z - o.z;
+      const lat = o.axis === 'x' ? z - o.z : x - o.x;
+      return Math.abs(lat) <= cfg.roadWidth / 2 + 0.6 && Math.abs(along) <= overpassConfig.rampEnd + 0.5;
+    });
   }
 
   /**
@@ -70,6 +178,28 @@ export function checkLayout(d: District): string[] {
       if (Math.max(Math.abs(i - a), Math.abs(j - b)) < 2) out.push(`roundabouts ${i},${j} and ${a},${b} are next to each other`);
     }
   });
+  const isRb = (i: number, j: number) => list.some(([a, b]) => a === i && b === j);
+  const ops = d.overpasses;
+  const opBlocks = new Set<string>();
+  ops.forEach(({ node: [i, j], axis }, k) => {
+    const name = `overpass ${i},${j} (${axis})`;
+    const [ai, aj] = axis === 'x' ? [1, 0] : [0, 1];
+    // the ramps run to the neighbouring crossings, which must be plain ones inside the city
+    if (i - ai <= 0 || j - aj <= 0 || i + ai >= N || j + aj >= N || i <= 0 || j <= 0 || i >= N || j >= N) out.push(`${name} reaches the city edge`);
+    if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) <= 1) out.push(`${name} is at the centre crossing or next to it`);
+    if (isRb(i, j) || isRb(i - ai, j - aj) || isRb(i + ai, j + aj)) out.push(`${name} meets a roundabout`);
+    if (d.elevatedAvenue >= 0 && (axis === 'z' ? i === d.elevatedAvenue : Math.abs(i - d.elevatedAvenue) <= 1)) out.push(`${name} runs into the elevated train`);
+    for (const o of ops.slice(k + 1)) {
+      if (Math.abs(o.node[0] - i) + Math.abs(o.node[1] - j) < 3) out.push(`${name} and overpass ${o.node} are too close`);
+    }
+    for (const [bi, bj] of [[i - 1, j - 1], [i, j - 1], [i - 1, j], [i, j]]) opBlocks.add(key(bi, bj));
+  });
+  const special = [...d.parkBlocks, ...d.plazaBlocks, ...d.constructionBlocks, ...d.yardBlocks, d.landmarkBlock];
+  for (const { block: [i, j] } of d.curves) {
+    if (special.some(([a, b]) => a === i && b === j)) out.push(`curve ${i},${j} is in a park, plaza, site, yard or the landmark block`);
+    if ((i === ci || i === ci - 1) && (j === cj || j === cj - 1)) out.push(`curve ${i},${j} is at the centre crossing`);
+    if (opBlocks.has(key(i, j))) out.push(`curve ${i},${j} opens onto an overpass ramp`);
+  }
   const h = N / 2;
   for (const [qi, qj] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
     const inQ = (i: number, j: number) => (qi < 0 ? i <= h : i >= h) && (qj < 0 ? j <= h : j >= h);

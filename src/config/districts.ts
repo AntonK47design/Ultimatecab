@@ -76,6 +76,10 @@ export interface District {
   roundabouts: [number, number][];
   /** share of the other crossings whose block corners are rounded (0..1) */
   roundCorners: number;
+  /** overpasses: the road along `axis` climbs over this crossing, the cross road runs under it */
+  overpasses: { node: [number, number]; axis: 'x' | 'z' }[];
+  /** curve roads through these blocks, round corner 0 (−x−z), 1 (+x−z), 2 (+x+z) or 3 (−x+z) */
+  curves: { block: [number, number]; corner: 0 | 1 | 2 | 3 }[];
   /** glass towers: their colours (drawn with a shiny curtain-wall texture) and share of buildings */
   glassColors: number[];
   glassShare: number;
@@ -141,7 +145,9 @@ export const districts: District[] = [
     timesSquare: true,
     elevatedAvenue: -1,
     roundabouts: [[2, 3], [7, 2], [8, 7], [2, 7], [5, 8]],
-    roundCorners: 0.18,
+    roundCorners: 0.35,
+    overpasses: [{ node: [3, 5], axis: 'z' }, { node: [7, 4], axis: 'x' }],
+    curves: [{ block: [4, 1], corner: 1 }, { block: [8, 4], corner: 2 }, { block: [1, 4], corner: 0 }, { block: [6, 8], corner: 3 }, { block: [0, 1], corner: 0 }],
     glassColors: [],
     glassShare: 0,
     centreMinHeight: 26,
@@ -187,7 +193,9 @@ export const districts: District[] = [
     timesSquare: false,
     elevatedAvenue: -1,
     roundabouts: [[2, 4], [8, 2], [7, 7], [3, 8]],
-    roundCorners: 0.18,
+    roundCorners: 0.35,
+    overpasses: [{ node: [3, 3], axis: 'z' }, { node: [7, 4], axis: 'z' }, { node: [5, 8], axis: 'x' }],
+    curves: [{ block: [1, 5], corner: 3 }, { block: [8, 4], corner: 1 }, { block: [5, 1], corner: 0 }, { block: [8, 8], corner: 2 }, { block: [0, 1], corner: 1 }],
     glassColors: [],
     glassShare: 0,
     centreMinHeight: 11,
@@ -233,7 +241,9 @@ export const districts: District[] = [
     timesSquare: false,
     elevatedAvenue: -1,
     roundabouts: [[3, 3], [8, 4], [3, 7], [7, 8]],
-    roundCorners: 0.18,
+    roundCorners: 0.35,
+    overpasses: [{ node: [5, 3], axis: 'x' }, { node: [7, 6], axis: 'z' }, { node: [2, 5], axis: 'z' }],
+    curves: [{ block: [8, 1], corner: 1 }, { block: [1, 1], corner: 0 }, { block: [4, 7], corner: 3 }, { block: [8, 8], corner: 2 }],
     glassColors: [],
     glassShare: 0,
     centreMinHeight: 11,
@@ -279,7 +289,9 @@ export const districts: District[] = [
     timesSquare: false,
     elevatedAvenue: 4,
     roundabouts: [[2, 2], [7, 3], [6, 8], [2, 7]],
-    roundCorners: 0.18,
+    roundCorners: 0.35,
+    overpasses: [{ node: [7, 6], axis: 'x' }, { node: [2, 4], axis: 'z' }, { node: [6, 2], axis: 'z' }],
+    curves: [{ block: [0, 5], corner: 0 }, { block: [8, 4], corner: 1 }, { block: [3, 8], corner: 3 }, { block: [6, 7], corner: 2 }],
     glassColors: [0x6f9cc2, 0x5a8fa8, 0x86a9c9, 0x4f7f99, 0x8fb5c4],
     glassShare: 0.5,
     centreMinHeight: 34,

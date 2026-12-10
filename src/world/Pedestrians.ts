@@ -19,6 +19,7 @@ import {
   type BodyKind,
   type HairKind,
 } from './personKit';
+import type { RoadLayout } from './RoadFeatures';
 import type { Blocker, TrafficCar } from './Traffic';
 
 const N = cityConfig.blocks;
@@ -114,7 +115,7 @@ export class Pedestrians {
   private one = new THREE.Vector3(1, 1, 1);
   private screamCooldown = 0;
 
-  constructor(scene: THREE.Scene, count: number, taxiPos: THREE.Vector3) {
+  constructor(scene: THREE.Scene, count: number, taxiPos: THREE.Vector3, private roads: RoadLayout | null = null) {
     const mat = crowdMaterial();
     const part = (geo: THREE.BufferGeometry, n: number): Part => {
       const mesh = new THREE.InstancedMesh(addCrowdAttributes(geo, n), mat, n);
@@ -228,7 +229,11 @@ export class Pedestrians {
     const nj = p.block[1] + hz;
     if (ni < 0 || nj < 0 || ni >= N || nj >= N || Math.random() > cfg.crossChance) return;
     const [cx, cz] = CORNERS[corner];
-    p.from.set(blockCenter(p.block[0]) + cx, blockCenter(p.block[1]) + cz);
+    const fx = blockCenter(p.block[0]) + cx;
+    const fz = blockCenter(p.block[1]) + cz;
+    // never across an overpass ramp (the road crossed runs along x when walking along z)
+    if (this.roads?.onOverpass(fx + hx * CROSS * 0.5, fz + hz * CROSS * 0.5, hz !== 0 ? 'x' : 'z')) return;
+    p.from.set(fx, fz);
     p.to.set(p.from.x + hx * CROSS, p.from.y + hz * CROSS);
     p.heading = [hx, hz];
     p.block = [ni, nj];

@@ -13,7 +13,7 @@ import { decorConfig } from '../config/decor';
 import { dname } from '../ui/i18n';
 import { GROUP_STATIC, tagCollider, type ImpactMaterial, type Surface } from './physics';
 import { Props } from './Props';
-import { RoadLayout, roundaboutConfig as RB } from './RoadFeatures';
+import { curveConfig, overpassConfig as OP, overpassProfile, RoadLayout, roundaboutConfig as RB, type Overpass } from './RoadFeatures';
 import { districts, type District, type DistrictId } from '../config/districts';
 
 
@@ -284,6 +284,7 @@ export class City {
         else if (isSite) this.buildSite(cx, cz);
         else if (isYard) this.buildYard(cx, cz);
         else if (i === D.landmarkBlock[0] && j === D.landmarkBlock[1]) this.buildLandmark(cx, cz);
+        else if (this.roads.curveAt(i, j) >= 0) this.buildCurveBlock(cx, cz, this.roads.curveAt(i, j));
         else this.buildLot(cx, cz);
 
         this.addSpawnPoints(i, j, cx, cz);
@@ -293,6 +294,12 @@ export class City {
     }
 
     for (const [i, j] of this.roads.roundabouts) this.buildRoundabout(this.roadCoord(i), this.roadCoord(j));
+    for (const o of this.roads.overpasses) this.buildOverpass(o);
+    // no passengers on the sidewalks along a ramp: the taxi cannot reach the curb there
+    for (let k = this.spawnPoints.length - 1; k >= 0; k--) {
+      const sp = this.spawnPoints[k].pos;
+      if (this.roads.onOverpass(sp.x - this.spawnPoints[k].out.x * 3.2, sp.z - this.spawnPoints[k].out.z * 3.2)) this.spawnPoints.splice(k, 1);
+    }
 
     // parked cars along the curbs
     for (let k = 0; k <= n; k++) {
@@ -304,8 +311,8 @@ export class City {
           for (const side of [-1, 1]) {
             const off = side * (cfg.roadWidth / 2 - 1.15);
             const pc = this.district.parkedCarChance;
-            if (this.rand() < pc && k !== this.district.elevatedAvenue) this.cars.add(c + off, t, side > 0 ? Math.PI : 0, this.rand());
-            if (this.rand() < pc) this.cars.add(t, c + off, side > 0 ? Math.PI / 2 : -Math.PI / 2, this.rand());
+            if (this.rand() < pc && k !== this.district.elevatedAvenue && !this.roads.onOverpass(c + off, t)) this.cars.add(c + off, t, side > 0 ? Math.PI : 0, this.rand());
+            if (this.rand() < pc && !this.roads.onOverpass(t, c + off)) this.cars.add(t, c + off, side > 0 ? Math.PI / 2 : -Math.PI / 2, this.rand());
           }
         }
       }
@@ -454,6 +461,166 @@ export class City {
       const pole = this.world.createCollider(RAPIER.ColliderDesc.cylinder(1.2, 0.08).setCollisionGroups(GROUP_STATIC), this.staticBody(sx, sy + 1.2, sz));
       tagCollider(pole, { material: 'metal' });
     }
+  }
+
+  /** Convex solid from world points: one mesh part and one static collider. */
+  private hull(pts: THREE.Vector3[], color: number, surface?: Surface, material: ImpactMaterial = 'concrete') {
+    const c = new THREE.Vector3();
+    pts.forEach((p) => c.add(p));
+    c.divideScalar(pts.length);
+    const local = pts.map((p) => p.clone().sub(c));
+    this.staticM.add(new ConvexGeometry(local), color, new THREE.Matrix4().makeTranslation(c.x, c.y, c.z));
+    const flat = new Float32Array(local.flatMap((p) => [p.x, p.y, p.z]));
+    const col = this.world.createCollider(RAPIER.ColliderDesc.convexHull(flat)!.setCollisionGroups(GROUP_STATIC).setFriction(0.7), this.staticBody(c.x, c.y, c.z));
+    tagCollider(col, { material, surface });
+  }
+
+  /**
+   * Overpass: the road along the axis climbs from both neighbouring crossings onto a deck over the
+   * crossing, with parapets; the cross road runs underneath between the two abutments. Styled per district.
+   */
+  private buildOverpass(o: Overpass) {
+    const t = this.district.theme;
+    const W = cfg.roadWidth / 2;
+    const ax = o.axis === 'x';
+    // world point from (along, lateral, y) relative to the crossing
+    const w = (a: number, l: number, y: number) => (ax ? new THREE.Vector3(o.x + a, y, o.z + l) : new THREE.Vector3(o.x + l, y, o.z + a));
+    const concrete = t === 'brownstone' ? 0x9a8f84 : t === 'harbor' ? 0x8a8580 : t === 'finance' ? 0xd8dadf : 0xb7b0a6;
+    const rail = t === 'harbor' ? 0xc8453a : t === 'finance' ? 0x9fb4c8 : t === 'brownstone' ? 0x7c7166 : 0x3f6f7a;
+    const road = this.district.roadColor;
+    const surface = this.district.road;
+    const H = OP.height;
+    const PH = OP.parapet;
+    const step = 2.5;
+    for (const sg of [-1, 1]) {
+      for (let d0 = OP.deckHalf; d0 < OP.rampEnd - 0.01; d0 += step) {
+        const d1 = Math.min(OP.rampEnd, d0 + step);
+        const h0 = overpassProfile(d0);
+        const h1 = overpassProfile(d1);
+        const a0 = sg * d0;
+        const a1 = sg * d1;
+        // ramp body (solid down to the ground), asphalt skin, parapets on both edges
+        this.hull([w(a0, -W, 0), w(a0, W, 0), w(a1, -W, 0), w(a1, W, 0), w(a0, -W, h0 - 0.03), w(a0, W, h0 - 0.03), w(a1, -W, h1 - 0.03), w(a1, W, h1 - 0.03)], concrete);
+        const skin = [w(a0, -W + 0.4, h0 - 0.03), w(a0, W - 0.4, h0 - 0.03), w(a1, -W + 0.4, h1 - 0.03), w(a1, W - 0.4, h1 - 0.03)];
+        this.hull([...skin, ...skin.map((p) => p.clone().setY(p.y + 0.05))], road, surface);
+        for (const e of [-1, 1]) {
+          const l0 = e * (W - 0.4);
+          const l1 = e * W;
+          this.hull([w(a0, l0, h0 - 0.05), w(a0, l1, h0 - 0.05), w(a1, l0, h1 - 0.05), w(a1, l1, h1 - 0.05), w(a0, l0, h0 + PH), w(a0, l1, h0 + PH), w(a1, l0, h1 + PH), w(a1, l1, h1 + PH)], h0 + h1 > 1.2 ? rail : concrete);
+        }
+        // dashed centre line on the climb
+        if (Math.round(d0 / step) % 2 === 0) {
+          const m = w((a0 + a1) / 2, 0, (h0 + h1) / 2 + 0.03);
+          const k = Math.atan((h1 - h0) / (a1 - a0));
+          this.piece(ax ? step * 0.6 : 0.2, 0.02, ax ? 0.2 : step * 0.6, m.x, m.y, m.z, palette.line, 0, ax ? 0 : -k, ax ? k : 0);
+        }
+      }
+    }
+    // deck over the crossing: slab, asphalt, parapets, girder band on the faces over the cross road
+    const D = OP.deckHalf;
+    const T = OP.deckThickness;
+    const box = (a0: number, a1: number, l0: number, l1: number, y0: number, y1: number, color: number, surf?: Surface) =>
+      this.hull([w(a0, l0, y0), w(a1, l0, y0), w(a0, l1, y0), w(a1, l1, y0), w(a0, l0, y1), w(a1, l0, y1), w(a0, l1, y1), w(a1, l1, y1)], color, surf);
+    box(-D, D, -W, W, H - T, H - 0.03, concrete);
+    box(-D, D, -W + 0.4, W - 0.4, H - 0.03, H + 0.02, road, surface);
+    for (const e of [-1, 1]) {
+      box(-D, D, e * (W - 0.4), e * W, H - 0.05, H + PH, rail);
+      // girder band along the outside, visible from the road below
+      const g = w(0, e * (W + 0.15), H - T + 0.35);
+      this.staticM.box(ax ? 2 * D : 0.3, 0.7, ax ? 0.3 : 2 * D, g.x, g.y, g.z, rail);
+      if (t === 'harbor') {
+        // red steel truss above the parapet
+        for (let a = -D; a <= D + 0.01; a += 2) {
+          const p = w(a, e * (W - 0.2), H + PH + 0.9);
+          this.staticM.box(0.18, 1.8, 0.18, p.x, p.y, p.z, rail);
+        }
+        const top = w(0, e * (W - 0.2), H + PH + 1.8);
+        this.staticM.box(ax ? 2 * D : 0.22, 0.22, ax ? 0.22 : 2 * D, top.x, top.y, top.z, rail);
+      } else if (t === 'brownstone') {
+        // lamp posts on the parapet ends
+        for (const a of [-D + 0.5, D - 0.5]) {
+          const p = w(a, e * (W - 0.2), H + PH);
+          this.staticM.box(0.14, 2.6, 0.14, p.x, p.y + 1.3, p.z, 0x1f1d24);
+          this.glowM.box(0.34, 0.5, 0.34, p.x, p.y + 2.8, p.z, 0xffd98a);
+        }
+      } else if (t === 'finance') {
+        // glass band on top of the parapet
+        const p = w(0, e * (W - 0.2), H + PH + 0.35);
+        this.glowM.box(ax ? 2 * D : 0.08, 0.6, ax ? 0.08 : 2 * D, p.x, p.y, p.z, 0xbfe0f2);
+      }
+      // clearance stripes on the face (yellow / black)
+      for (let k = -3; k <= 3; k++) {
+        const p = w(k * 1.6, e * (W + 0.32), H - T + 0.35);
+        this.staticM.box(ax ? 0.8 : 0.05, 0.5, ax ? 0.05 : 0.8, p.x, p.y, p.z, k % 2 === 0 ? 0xf2c230 : 0x2b2733);
+      }
+    }
+    // lights under the deck for the road below
+    for (const a of [-D + 2, D - 2]) {
+      const p = w(a, 0, H - T - 0.05);
+      this.glowM.box(ax ? 0.3 : 6, 0.08, ax ? 6 : 0.3, p.x, p.y, p.z, 0xfff1c9);
+    }
+  }
+
+  /**
+   * Block with a curve road: a quarter circle round one corner joins the two side streets halfway
+   * along; an L of buildings outside the curve and a small green inside it. The road sits on the
+   * sidewalk slab (the curb is a small bump), with its own asphalt surface for the tyres.
+   */
+  private buildCurveBlock(cx: number, cz: number, corner: number) {
+    const h = cfg.blockSize / 2;
+    const y = cfg.sidewalkHeight;
+    const [sx, sz] = RoadLayout.cornerSign(corner);
+    const C = new THREE.Vector3(cx + sx * h, 0, cz + sz * h);
+    const R = curveConfig.radius;
+    const hw = curveConfig.width / 2;
+    // canonical frame: the corner at (−h, −h); world = (cx − sx·a, cz − sz·b)
+    const wx = (a: number) => cx - sx * a;
+    const wz = (b: number) => cz - sz * b;
+    // angle of the arc as seen from the corner: from +a (along the side facing z) to +b
+    const segs = 14;
+    const point = (r: number, f: number) => {
+      const th = (f * Math.PI) / 2;
+      return new THREE.Vector3(C.x - sx * r * Math.cos(th), 0, C.z - sz * r * Math.sin(th));
+    };
+    for (let k = 0; k < segs; k++) {
+      const f0 = k / segs;
+      const f1 = (k + 1) / segs;
+      const pts = [point(R - hw, f0), point(R + hw, f0), point(R - hw, f1), point(R + hw, f1)];
+      // asphalt plate, slightly above the slab (its own collider, so the tyres feel the road)
+      this.hull([...pts.map((p) => p.clone().setY(y)), ...pts.map((p) => p.clone().setY(y + 0.03))], this.district.roadColor, this.district.road);
+      // curb lines and a dashed centre line
+      for (const r of [R - hw + 0.15, R + hw - 0.15]) {
+        const a = point(r, f0);
+        const b = point(r, f1);
+        this.staticM.box(0.12, 0.02, a.distanceTo(b) + 0.05, (a.x + b.x) / 2, y + 0.04, (a.z + b.z) / 2, palette.line, Math.atan2(b.x - a.x, b.z - a.z));
+      }
+      if (k % 2 === 0) {
+        const a = point(R, f0 + 0.15 / segs);
+        const b = point(R, f1 - 0.15 / segs);
+        this.staticM.box(0.18, 0.02, a.distanceTo(b), (a.x + b.x) / 2, y + 0.04, (a.z + b.z) / 2, palette.line, Math.atan2(b.x - a.x, b.z - a.z));
+      }
+    }
+    // the green inside the curve: grass, a tree and a bench
+    const inner = R - hw - 0.8;
+    const sector = [C.clone()];
+    for (let k = 0; k <= 8; k++) sector.push(point(inner, k / 8));
+    this.staticM.add(new ConvexGeometry([...sector.map((p) => p.clone().setY(y)), ...sector.map((p) => p.clone().setY(y + 0.04))]), palette.grass);
+    const tx = C.x - sx * 4.5;
+    const tz = C.z - sz * 4.5;
+    this.staticM.add(new THREE.CylinderGeometry(0.2, 0.28, 3, 5), 0x6e5038, new THREE.Matrix4().makeTranslation(tx, y + 1.5, tz));
+    this.staticM.add(new THREE.IcosahedronGeometry(2.2, 0), this.district.treeColors[0], new THREE.Matrix4().makeTranslation(tx, y + 4.2, tz));
+    const tc = this.world.createCollider(RAPIER.ColliderDesc.cylinder(1.5, 0.3).setCollisionGroups(GROUP_STATIC), this.staticBody(tx, y + 1.5, tz));
+    tagCollider(tc, { material: 'wood' });
+    // buildings in an L outside the curve (canonical frame)
+    const e = h - cfg.sidewalkWidth;
+    this.lot = { cx, cz, ts: false };
+    const span = (a0: number, a1: number, b0: number, b1: number) => {
+      const H = this.district.minHeight + this.rand() * (this.district.maxHeight - this.district.minHeight) * 0.7;
+      this.building(Math.min(wx(a0), wx(a1)), Math.max(wx(a0), wx(a1)), Math.min(wz(b0), wz(b1)), Math.max(wz(b0), wz(b1)), H, this.pickBuildingColor());
+    };
+    span(6.2, e, -e, 0);
+    span(6.2, e, 0.4, e);
+    span(-e, 5.8, 6.2, e);
   }
 
   private buildLot(cx: number, cz: number) {
@@ -806,9 +973,11 @@ export class City {
         const x = cx + ox * edge + (oz !== 0 ? along : 0);
         const z = cz + oz * edge + (ox !== 0 ? along : 0);
         const s = 0.85 + this.rand() * 0.35;
-        this.staticM.add(new THREE.CylinderGeometry(0.16 * s, 0.22 * s, 2.6 * s, 5), 0x6e5038, new THREE.Matrix4().makeTranslation(x, y + 1.3 * s, z));
         const leaves = this.district.treeColors;
-        this.staticM.add(new THREE.IcosahedronGeometry(1.7 * s, 0), leaves[Math.floor(this.rand() * leaves.length)], new THREE.Matrix4().makeTranslation(x, y + 3.6 * s, z));
+        const leaf = leaves[Math.floor(this.rand() * leaves.length)];
+        if (this.roads.inCurve(x, z)) continue; // keep the mouth of a curve road clear
+        this.staticM.add(new THREE.CylinderGeometry(0.16 * s, 0.22 * s, 2.6 * s, 5), 0x6e5038, new THREE.Matrix4().makeTranslation(x, y + 1.3 * s, z));
+        this.staticM.add(new THREE.IcosahedronGeometry(1.7 * s, 0), leaf, new THREE.Matrix4().makeTranslation(x, y + 3.6 * s, z));
         const col = this.world.createCollider(RAPIER.ColliderDesc.cylinder(1.3 * s, 0.25).setCollisionGroups(GROUP_STATIC), this.staticBody(x, y + 1.3 * s, z));
         tagCollider(col, { material: 'wood' });
       }
@@ -1036,8 +1205,14 @@ export class City {
   private addStreetFurniture(cx: number, cz: number, isPark: boolean) {
     const edge = cfg.blockSize / 2 - 0.7;
     const y = cfg.sidewalkHeight;
-    if (this.rand() < 0.5) this.props.hydrant(cx + edge, cz + (this.rand() - 0.5) * 20, y);
-    if (!isPark && this.rand() < 0.4) this.props.trashCan(cx - (this.rand() - 0.5) * 20, cz - edge, y);
+    if (this.rand() < 0.5) {
+      const hz = cz + (this.rand() - 0.5) * 20;
+      if (!this.roads.inCurve(cx + edge, hz)) this.props.hydrant(cx + edge, hz, y);
+    }
+    if (!isPark && this.rand() < 0.4) {
+      const tx = cx - (this.rand() - 0.5) * 20;
+      if (!this.roads.inCurve(tx, cz - edge)) this.props.trashCan(tx, cz - edge, y);
+    }
     this.dress.lamps(cx, cz);
   }
 }

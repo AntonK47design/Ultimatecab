@@ -334,7 +334,7 @@ export class Game {
     this.passengers.reset(this.taxi.position);
     const traffic = (this.traffic = new Traffic(this.world, this.scene, Math.round((trafficConfig.count[settings.quality] ?? 12) * d.trafficFactor), this.taxi.position, city.roads));
     traffic.onHonk = (at) => this.sfx.honk(at);
-    this.peds = new Pedestrians(this.scene, Math.round((pedestrianConfig.count[settings.quality] ?? 40) * d.pedFactor), this.taxi.position);
+    this.peds = new Pedestrians(this.scene, Math.round((pedestrianConfig.count[settings.quality] ?? 40) * d.pedFactor), this.taxi.position, city.roads);
     this.peds.onScream = (_at, pitch) => this.voices.say('scream', pitch);
     this.peds.onScold = (_at, pitch) => this.voices.say('scold', pitch);
     this.stunts = new Stunts([...city.cars.cars, ...traffic.cars]);

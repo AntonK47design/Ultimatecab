@@ -53,6 +53,8 @@ export interface TrafficCar extends Car {
   ghost: number;
   inCross: boolean;
   honkTimer: number;
+  /** road height under the car (overpass ramps) */
+  h: number;
   pos: THREE.Vector2;
   fwd: THREE.Vector2;
 }
@@ -72,9 +74,9 @@ export class Traffic {
   onHonk: (at: THREE.Vector3) => void = () => {};
   private meshes: VehicleMeshes;
   private q = new THREE.Quaternion();
-  private up = new THREE.Vector3(0, 1, 0);
   private tmp = v2();
   private tmp2 = v2();
+  private euler = new THREE.Euler();
   private ta = v2();
   private tb = v2();
 
@@ -118,6 +120,7 @@ export class Traffic {
         ghost: 0,
         inCross: false,
         honkTimer: 0,
+        h: 0,
         pos: v2(),
         fwd: v2(),
       };
@@ -155,7 +158,8 @@ export class Traffic {
       options.push(d2);
     }
     let d2: number;
-    if (!options.length) d2 = (car.dir + 2) % 4; // corner dead end: U-turn
+    if (this.roads?.overpassAt(ni, nj)) d2 = car.dir; // over the bridge or under it: no turning there
+    else if (!options.length) d2 = (car.dir + 2) % 4; // corner dead end: U-turn
     else if (options.includes(car.dir) && Math.random() < cfg.straightChance) d2 = car.dir;
     else {
       const turns = options.filter((o) => o !== car.dir);
@@ -314,12 +318,31 @@ export class Traffic {
     car.ghost = 0;
     car.inCross = false;
     car.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+    this.pose(car, true);
+  }
+
+  /** Height and nose pitch on the road (overpass ramps), then the kinematic target (or a teleport). */
+  private pose(car: TrafficCar, teleport = false) {
+    const alongX = Math.abs(car.fwd.x) > Math.abs(car.fwd.y);
+    const R = this.roads;
+    let pitch = 0;
+    car.h = 0;
+    if (R) {
+      car.h = R.height(car.pos.x, car.pos.y, alongX);
+      const ahead = R.height(car.pos.x + car.fwd.x * 1.2, car.pos.y + car.fwd.y * 1.2, alongX);
+      const behind = R.height(car.pos.x - car.fwd.x * 1.2, car.pos.y - car.fwd.y * 1.2, alongX);
+      pitch = Math.atan2(ahead - behind, 2.4);
+    }
     const yaw = Math.atan2(-car.fwd.x, -car.fwd.y);
-    this.q.setFromAxisAngle(this.up, yaw);
-    car.body.setTranslation({ x: car.pos.x, y: car.model.y, z: car.pos.y }, true);
-    car.body.setRotation({ x: this.q.x, y: this.q.y, z: this.q.z, w: this.q.w }, true);
-    car.body.setNextKinematicTranslation({ x: car.pos.x, y: car.model.y, z: car.pos.y });
-    car.body.setNextKinematicRotation({ x: this.q.x, y: this.q.y, z: this.q.z, w: this.q.w });
+    this.q.setFromEuler(this.euler.set(pitch, yaw, 0, 'YXZ'));
+    const p = { x: car.pos.x, y: car.model.y + car.h, z: car.pos.y };
+    const r = { x: this.q.x, y: this.q.y, z: this.q.z, w: this.q.w };
+    if (teleport) {
+      car.body.setTranslation(p, true);
+      car.body.setRotation(r, true);
+    }
+    car.body.setNextKinematicTranslation(p);
+    car.body.setNextKinematicRotation(r);
   }
 
   // ------------------------------------------------------------- behaviour
@@ -366,7 +389,8 @@ export class Traffic {
       }
       let byTaxi = false;
       let blocked = false;
-      const check = (x: number, z: number, isTaxi: boolean, sameWay: boolean, half: number) => {
+      const check = (x: number, z: number, isTaxi: boolean, sameWay: boolean, half: number, y = 0) => {
+        if (Math.abs(y - car.h) > 2.5) return; // on the bridge above or the road below
         const dx = x - car.pos.x;
         const dz = z - car.pos.y;
         const f = dx * car.fwd.x + dz * car.fwd.y;
@@ -387,10 +411,10 @@ export class Traffic {
       };
       if (car.ghost > 0) car.ghost -= dt;
       else {
-        check(taxiPos.x, taxiPos.z, true, false, 2.25);
+        check(taxiPos.x, taxiPos.z, true, false, 2.25, taxiPos.y - 0.8);
         for (const o of this.cars) {
           if (o === car) continue;
-          check(o.pos.x, o.pos.y, false, o.knocked || o.fwd.dot(car.fwd) > 0.5, o.halfLength);
+          check(o.pos.x, o.pos.y, false, o.knocked || o.fwd.dot(car.fwd) > 0.5, o.halfLength, o.knocked ? o.body.translation().y - o.model.y : o.h);
         }
         for (const o of obstacles) {
           if (o.body.isSleeping()) continue; // still parked at the curb
@@ -430,10 +454,7 @@ export class Traffic {
       const t = car.s / car.piece.len;
       this.evalPiece(car.piece, t, car.pos);
       this.tangent(car.piece, t, car.fwd);
-      const yaw = Math.atan2(-car.fwd.x, -car.fwd.y);
-      this.q.setFromAxisAngle(this.up, yaw);
-      car.body.setNextKinematicTranslation({ x: car.pos.x, y: car.model.y, z: car.pos.y });
-      car.body.setNextKinematicRotation({ x: this.q.x, y: this.q.y, z: this.q.z, w: this.q.w });
+      this.pose(car);
     }
   }
 
