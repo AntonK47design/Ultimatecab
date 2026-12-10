@@ -29,7 +29,7 @@ is saved; stars unlock the next districts.
 
 ## Career (`src/game/Career.ts`, saved in the `progress` key)
 - Bank: every round's money (also after Continue / Double) goes to the bank.
-- Garage: Engine (top speed, acceleration), Tires (grip), Taxi meter (+3 s per round), 4 levels each;
+- Garage: Engine (top speed, acceleration), Tires (grip), Taxi meter (+1 s extra time per delivery and level), 4 levels each;
   seven paint jobs. Prices in `src/config/career.ts`.
 - Daily bonus: once per day, streak of 7 days ($50 … $400), can be doubled with a rewarded ad (`daily`).
 - Garage vehicles (`src/config/cars.ts`), each with its own body, colliders, sound and handling:

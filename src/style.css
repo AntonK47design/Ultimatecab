@@ -547,7 +547,7 @@ body:not(.playing) .speedo { display: none; }
 /* what a passenger's wish asks of the driver: on the card and under the pickup toast */
 .hud-how { font-weight: 800; font-size: calc(var(--u) * 0.12); line-height: 1.15; color: var(--ink); margin-top: 2px; }
 .hud-how:empty { display: none; }
-.hud-toast-sub { font-size: calc(var(--u) * 0.2); color: #fff; text-align: center; margin-top: calc(var(--u) * 0.04); -webkit-text-stroke-width: calc(var(--u) * 0.016); }
+.hud-toast-sub { white-space: normal; width: max-content; max-width: min(84vw, calc(var(--u) * 6)); margin-inline: auto; font-size: calc(var(--u) * 0.24); color: #fff; text-align: center; margin-top: calc(var(--u) * 0.04); -webkit-text-stroke-width: calc(var(--u) * 0.016); }
 .hud-toast { text-align: center; }
 
 /* near-square windows (e.g. a portal iframe on a tablet): the garage is a centred card, not a narrow side column */

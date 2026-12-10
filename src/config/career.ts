@@ -5,8 +5,8 @@ export const careerConfig = {
   engineSpeedPerLevel: 0.06, // top speed + launch acceleration
   engineAccelPerLevel: 0.09,
   tiresGripPerLevel: 0.07,
-  /** time added to every round per level of the meter upgrade (s) */
-  meterSecondsPerLevel: 4,
+  /** extra time per delivery per level of the meter upgrade (s) */
+  meterSecondsPerLevel: 1,
 
   /** paint jobs of earlier versions (replaced by cab body styles): refunded once at these prices */
   legacyPaintPrices: { lime: 300, pink: 450, sky: 600, tangerine: 800, midnight: 1200, gold: 2500 } as Record<string, number>,

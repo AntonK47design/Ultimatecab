@@ -1,3 +1,4 @@
+import { adsConfig } from '../config/ads';
 import { samples } from '../audio/Samples';
 import { Shop } from './Shop';
 import { track } from '../platform/analytics';
@@ -93,6 +94,9 @@ export class Game {
   private confetti: Confetti;
   private minimap: Minimap;
   private levelStartPending = false;
+  /** Seconds driven since the last interstitial request, and how many are needed for the next. */
+  private playSinceAd = 0;
+  private playForAd = adsConfig.firstAfterPlay;
   private column: LightColumn;
   /** gold column over the sight a tourist wants to see */
   private sightColumn: LightColumn;
@@ -494,13 +498,13 @@ export class Game {
     this.applyPerks();
   }
 
-  /** Garage vehicle perks → passenger rules (fare, stop speed, extra time). */
+  /** Garage vehicle perks and the meter upgrade → passenger rules (fare, stop speed, extra time per delivery). */
   private applyPerks() {
     const perks = this.career.car.perks;
     if (!this.passengers) return;
     this.passengers.fareFactor = perks.fare;
     this.passengers.stopSpeed = perks.stopKmh / 3.6;
-    this.passengers.extraTime = perks.deliveryTime;
+    this.passengers.extraTime = perks.deliveryTime + this.career.level('meter') * careerConfig.meterSecondsPerLevel;
   }
 
   start() {
@@ -526,9 +530,12 @@ export class Game {
     });
   }
 
-  /** Interstitial at every natural pause (after a round); the SDK decides how often one is really shown. */
+  /** Interstitial at a round end, only after enough driving since the last request (adsConfig). */
   private maybeInterstitial() {
     if (this.state !== 'ended') return;
+    if (this.playSinceAd < this.playForAd) return;
+    this.playSinceAd = 0;
+    this.playForAd = adsConfig.betweenPlay;
     this.platform.showInterstitial('round_end');
   }
 
@@ -550,7 +557,7 @@ export class Game {
   /** The district's own rule, shown when a round starts and on arrival in a new district. */
   private showRule(seconds: number) {
     const d = this.career.district;
-    this.hud.toast(`${dname(d)}: ${t(`rule_${d.rule}` as StringKey)}`, 'good', seconds);
+    this.hud.toast(dname(d), 'good', seconds, t(`rule_${d.rule}` as StringKey));
   }
 
   private startRound() {
@@ -558,7 +565,7 @@ export class Game {
     this.resetTaxi();
     this.passengers?.reset(this.taxi.position);
     this.stunts?.reset();
-    this.time = (settings.roundMinutes === 1 ? rules.startTime : settings.roundMinutes * 60) + this.career.level('meter') * careerConfig.meterSecondsPerLevel;
+    this.time = (settings.roundMinutes === 1 ? rules.startTime : settings.roundMinutes * 60);
     this.money = 0;
     this.banked = 0;
     this.roundStats = { jump: 0, drift: 0, nearMiss: 0, cakes: 0, sights: 0, naps: 0 };
@@ -819,7 +826,10 @@ export class Game {
       else this.cam.update(frameDt, this.taxi);
     }
 
-    if (this.state === 'playing') this.updateRound(frameDt);
+    if (this.state === 'playing') {
+      this.updateRound(frameDt);
+      this.playSinceAd += frameDt;
+    }
     if (this.state === 'playing') this.checkPortals();
     this.passengers?.update(frameDt, this.taxi, this.cam.camera.position, this.state === 'playing');
     this.updateTargets();
