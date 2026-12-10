@@ -39,12 +39,19 @@ export const rules = {
   comboStep: 0.25, // each combo level adds 25 % to stunt tips
   comboTimeout: 7, // s without a stunt before the combo ends
   comboBreakDeltaV: 4, // m/s impact that counts as a hard crash
+  /** street lamps snap off like in GTA when hit at least this fast (m/s, 36 km/h); slower they are solid */
+  lampKnockSpeed: 10,
+  /** share of its speed the taxi keeps per lamp it knocks over */
+  lampKnockKeep: 0.82,
 
   // --- wishes ---
   rushParFactor: 1.0, // rush countdown = par time × this
   rushTip: 8, // base tip doubled with the stunt tips when on time
   cakeTip: 35, // × remaining cake health
-  cakeDamagePerDeltaV: 0.09, // health lost per m/s of impact
+  // crashes hurt the cake and wake grandpa with the square of how hard they are (above crashSoftDeltaV):
+  // a scrape at 4–5 m/s costs a few per cent, a head-on crash at 12+ m/s most or all of it
+  crashSoftDeltaV: 3, // m/s
+  cakeCrashDamage: 0.008, // health lost per (m/s above crashSoftDeltaV)²
   cakeLandingDamage: 0.012, // per m/s landing speed above 4
   partyMultiplier: 3,
   touristTip: 24, // sight passed on the way
@@ -54,7 +61,7 @@ export const rules = {
   grandpaHorn: 0.55, // sleep lost per honk
   grandpaBrakeSpeed: 11, // m/s: full braking above this is a "Vollbremsung" ...
   grandpaBrakeDrain: 1.6, // ... and drains this much sleep per second
-  grandpaCrash: 0.07, // sleep lost per m/s of a hard crash
+  grandpaCrash: 0.006, // sleep lost per (m/s above crashSoftDeltaV)² of a hard crash
   grandpaLanding: 0.06, // sleep lost per m/s of landing speed above 5
   wishWeights: { none: 1, rush: 1, cake: 1, party: 1, tourist: 1, grandpa: 1 } as Record<string, number>,
 };

@@ -87,6 +87,7 @@ export class City {
         tagCollider(c, { material: mat });
       },
       piece: (w, h, dd, x, y, z, color, yaw, pitch, roll) => this.piece(w, h, dd, x, y, z, color, yaw, pitch, roll),
+      lamp: (style, x, y, z, rotY) => this.props.lamp(style, x, y, z, rotY),
       half: this.half,
       ring: this.half + 2,
     });
