@@ -89,7 +89,7 @@ export class Minimap {
     this.base = null;
   }
 
-  update(taxiPos: THREE.Vector3, camera: THREE.Camera, target: Marker | null, sight: THREE.Vector3 | null = null) {
+  update(taxiPos: THREE.Vector3, camera: THREE.Camera, target: Marker | null, sight: THREE.Vector3 | null = null, waiting: THREE.Vector3[] = []) {
     const css = this.canvas.clientWidth;
     if (!css || !this.base) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -117,6 +117,8 @@ export class Minimap {
     g.lineWidth = W * 0.02;
     g.strokeStyle = COLORS.ink;
     // the tourist's sight as a star, the target as a dot – pinned to the rim with a pointer when off the map
+    // every passenger that can be picked up and lies on the map: a plain dot, no rim pointer
+    for (const w of waiting) if (target?.pos !== w) this.dot(taxiPos, w, theta, k, W, COLORS.passenger);
     if (sight) this.marker(taxiPos, sight, theta, k, W, COLORS.sight, true);
     if (target) {
       const color = target.kind === 'passenger' ? COLORS.passenger : COLORS.destination;
@@ -132,6 +134,24 @@ export class Minimap {
     g.lineTo(R - T * 0.85, R + T);
     g.closePath();
     g.fillStyle = COLORS.taxi;
+    g.stroke();
+    g.fill();
+  }
+
+  private dot(from: THREE.Vector3, pos: THREE.Vector3, theta: number, k: number, W: number, color: string) {
+    const dx = (pos.x - from.x) * k;
+    const dz = (pos.z - from.z) * k;
+    const c = Math.cos(theta);
+    const sn = Math.sin(theta);
+    const x = dx * c - dz * sn;
+    const y = dx * sn + dz * c;
+    const R = W / 2;
+    const r = W * 0.04;
+    if (Math.hypot(x, y) > R - r) return;
+    const g = this.ctx;
+    g.fillStyle = color;
+    g.beginPath();
+    g.arc(R + x, R + y, r, 0, Math.PI * 2);
     g.stroke();
     g.fill();
   }

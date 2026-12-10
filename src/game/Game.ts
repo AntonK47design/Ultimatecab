@@ -930,7 +930,8 @@ export class Game {
     if (this.state === 'playing') {
       const ride = this.passengers?.ride;
       const sight = ride?.wish === 'tourist' && ride.sight && !ride.sightSeen ? ride.sight.pos : null;
-      this.minimap.update(this.taxi.renderPos, this.cam.camera, target ?? null, sight);
+      const waiting = ride || !this.passengers ? [] : this.passengers.waiting.map((w) => w.spawn.pos);
+      this.minimap.update(this.taxi.renderPos, this.cam.camera, target ?? null, sight, waiting);
     }
     if (!target) {
       this.hud.setDistance(null, null, 'passenger', this.cam.camera);
