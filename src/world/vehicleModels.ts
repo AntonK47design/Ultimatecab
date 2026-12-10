@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CARS_RENDER_ORDER } from './Targets';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import { palette } from '../config/palette';
 import { Merger } from './Merger';
@@ -205,6 +206,7 @@ export class VehicleMeshes {
     for (const v of models) {
       const mesh = new THREE.InstancedMesh(v.geometry(), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), capacity);
       mesh.count = 0;
+      mesh.renderOrder = CARS_RENDER_ORDER; // over the direction arrow
       mesh.frustumCulled = false;
       if (dynamic) mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       this.meshes.set(v, mesh);

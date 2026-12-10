@@ -3,6 +3,13 @@ import { palette } from '../config/palette';
 import { gameConfig } from '../config/game';
 
 /**
+ * Draw order: the city first, then the arrow, then the cars. The arrow writes no depth, so a car
+ * behind it simply paints over it – the arrow never hides the traffic ahead.
+ */
+export const ARROW_RENDER_ORDER = 2;
+export const CARS_RENDER_ORDER = 3;
+
+/**
  * Own 3D direction arrow floating above the taxi: a chunky flat chevron that
  * points roughly towards the target (no route, finding shortcuts is the fun).
  * Turquoise while looking for a passenger, pink while carrying one.
@@ -26,11 +33,11 @@ export class TargetArrow {
     const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.34, bevelEnabled: false });
     geo.translate(0, 0, -0.17);
     geo.rotateX(-Math.PI / 2); // lay flat, tip towards −Z
-    this.mat = new THREE.MeshLambertMaterial({ color: palette.accent, emissive: 0x401020, flatShading: true });
+    this.mat = new THREE.MeshLambertMaterial({ color: palette.accent, emissive: 0x401020, flatShading: true, depthWrite: false });
     const mesh = new THREE.Mesh(geo, this.mat);
+    mesh.renderOrder = ARROW_RENDER_ORDER;
     mesh.scale.setScalar(0.9);
     this.root.add(mesh);
-    this.root.renderOrder = 5;
     this.root.rotation.order = 'YXZ';
     scene.add(this.root);
   }
