@@ -162,7 +162,7 @@ export class Career {
     return l >= MAX_LEVEL ? null : cc.upgradePrices[l];
   }
 
-  /** What an upgrade gives at a level, for the garage: top speed km/h, grip %, round seconds. */
+  /** What an upgrade gives at a level, for the garage: top speed km/h, grip %, seconds per delivery. */
   upgradeValue(u: UpgradeId, lvl: number) {
     if (u === 'engine') return Math.round((this.car.handling.maxSpeed ?? BASE_TOP_SPEED) * (1 + cc.engineSpeedPerLevel * lvl) * 3.6);
     if (u === 'tires') return Math.round(cc.tiresGripPerLevel * lvl * 100);

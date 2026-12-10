@@ -5,8 +5,8 @@ export const careerConfig = {
   engineSpeedPerLevel: 0.06, // top speed + launch acceleration
   engineAccelPerLevel: 0.09,
   tiresGripPerLevel: 0.07,
-  /** time added to every round per level of the meter upgrade (s) */
-  meterSecondsPerLevel: 4,
+  /** extra time per delivery per level of the meter upgrade (s) */
+  meterSecondsPerLevel: 1,
 
   /**
    * Paint jobs: `color` is the yellow cab's shade, `tint` the same paint toned for

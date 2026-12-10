@@ -492,13 +492,13 @@ export class Game {
     this.applyPerks();
   }
 
-  /** Garage vehicle perks → passenger rules (fare, stop speed, extra time). */
+  /** Garage vehicle perks and the meter upgrade → passenger rules (fare, stop speed, extra time per delivery). */
   private applyPerks() {
     const perks = this.career.car.perks;
     if (!this.passengers) return;
     this.passengers.fareFactor = perks.fare;
     this.passengers.stopSpeed = perks.stopKmh / 3.6;
-    this.passengers.extraTime = perks.deliveryTime;
+    this.passengers.extraTime = perks.deliveryTime + this.career.level('meter') * careerConfig.meterSecondsPerLevel;
   }
 
   start() {
@@ -559,7 +559,7 @@ export class Game {
     this.resetTaxi();
     this.passengers?.reset(this.taxi.position);
     this.stunts?.reset();
-    this.time = (settings.roundMinutes === 1 ? rules.startTime : settings.roundMinutes * 60) + this.career.level('meter') * careerConfig.meterSecondsPerLevel;
+    this.time = (settings.roundMinutes === 1 ? rules.startTime : settings.roundMinutes * 60);
     this.money = 0;
     this.banked = 0;
     this.roundStats = { jump: 0, drift: 0, nearMiss: 0, cakes: 0, sights: 0, naps: 0 };
