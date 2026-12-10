@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { cityConfig as cfg } from '../config/city';
 import { minimapConfig as M } from '../config/minimap';
 import type { City } from '../world/City';
-import { bendConfig, bump, overpassConfig, roundaboutConfig, type RoadSeg } from '../world/RoadFeatures';
+import { bendConfig, bump, overpassConfig, roundaboutConfig } from '../world/RoadFeatures';
 
 type Marker = { pos: THREE.Vector3; kind: 'passenger' | 'destination' };
 
@@ -21,8 +21,6 @@ const COLORS = {
   taxi: '#ffc21a',
   ink: '#2b2733',
 };
-
-const has = (list: [number, number][] | undefined, i: number, j: number) => !!list?.some(([a, b]) => a === i && b === j);
 
 /**
  * Round minimap in the top-left corner: the road grid around the taxi, turned so the driving
@@ -61,46 +59,55 @@ export class Minimap {
       g.fillStyle = COLORS.water;
       g.fillRect(0, px(city.half + 4.5), size, size);
     }
-    // roads: the whole grid area, blocks are painted on top
-    g.fillStyle = COLORS.road;
-    const r0 = city.roadCoord(0) - cfg.roadWidth / 2;
-    const r1 = city.roadCoord(cfg.blocks) + cfg.roadWidth / 2;
-    g.fillRect(px(r0), px(r0), (r1 - r0) * S, (r1 - r0) * S);
-    const D = city.district;
-    const B = cfg.blockSize;
-    for (let i = 0; i < cfg.blocks; i++) {
-      for (let j = 0; j < cfg.blocks; j++) {
-        g.fillStyle = has(D.parkBlocks, i, j)
-          ? COLORS.park
-          : has(D.plazaBlocks, i, j)
-            ? COLORS.plaza
-            : has(D.constructionBlocks, i, j) || has(D.yardBlocks, i, j)
-              ? COLORS.yard
-              : COLORS.block;
-        const cx = city.blockCenter(i);
-        const cz = city.blockCenter(j);
-        g.beginPath();
-        g.roundRect(px(cx - B / 2), px(cz - B / 2), B * S, B * S, city.roads.blockCorners(i, j).map((r) => Math.max(3, r) * S));
-        g.fill();
-      }
+    // roads: every edge of the network as a thick line
+    const net = city.net;
+    g.strokeStyle = COLORS.road;
+    g.lineCap = 'square';
+    g.lineJoin = 'round';
+    for (const e of net.edges) {
+      g.lineWidth = e.width * S;
+      g.beginPath();
+      for (const p of e.pts) g.lineTo(px(p.x), px(p.y));
+      g.stroke();
     }
-    // medians: an island in the middle of the road
-    const sectionPts = (sg: RoadSeg, lat: (t: number) => number, n = 18) => {
-      const out: [number, number][] = [];
-      for (let k = 0; k <= n; k++) {
-        const t = k / n;
-        const a = city.roadCoord(sg.seg) + cfg.roadWidth / 2 + t * B;
-        const c = city.roadCoord(sg.k) + lat(t);
-        out.push(sg.road === 'x' ? [a, c] : [c, a]);
-      }
-      return out;
-    };
-    for (const m of city.roads.medians) {
+    // blocks on top (grid blocks keep their rounded corners)
+    const fill: Record<string, string> = { park: COLORS.park, plaza: COLORS.plaza, site: COLORS.yard, yard: COLORS.yard };
+    for (const b of net.blocks) {
+      // road under a rounded corner
+      g.fillStyle = COLORS.road;
+      g.beginPath();
+      for (const p of b.poly) g.lineTo(px(p.x), px(p.y));
+      g.fill();
+      g.fillStyle = fill[b.kind] ?? COLORS.block;
+      g.beginPath();
+      if (b.cell) {
+        const [x0, z0] = [Math.min(...b.poly.map((p) => p.x)), Math.min(...b.poly.map((p) => p.y))];
+        const [x1, z1] = [Math.max(...b.poly.map((p) => p.x)), Math.max(...b.poly.map((p) => p.y))];
+        g.roundRect(px(x0), px(z0), (x1 - x0) * S, (z1 - z0) * S, city.roads.blockCorners(b.cell[0], b.cell[1]).map((r) => Math.max(3, r) * S));
+      } else for (const p of b.poly) g.lineTo(px(p.x), px(p.y));
+      g.fill();
+    }
+    // medians: an island in the middle of the road, between the node clearances
+    for (const e of net.edges) {
+      if (!e.median) continue;
+      const s0 = net.nodes[e.a].r;
+      const span = e.len - s0 - net.nodes[e.b].r;
       const w = (t: number) => Math.max(0, bendConfig.medianSwing * bump(t) - bendConfig.medianGap);
+      const side = (sgn: number) => {
+        const out: [number, number][] = [];
+        const p = new THREE.Vector2();
+        const d = new THREE.Vector2();
+        for (let k = 0; k <= 18; k++) {
+          const t = k / 18;
+          net.at(e, s0 + t * span, p, d);
+          out.push([p.x - d.y * w(t) * sgn, p.y + d.x * w(t) * sgn]);
+        }
+        return out;
+      };
       g.fillStyle = COLORS.park;
       g.beginPath();
-      for (const [x, z] of sectionPts(m, (t) => -w(t))) g.lineTo(px(x), px(z));
-      for (const [x, z] of sectionPts(m, (t) => w(t)).reverse()) g.lineTo(px(x), px(z));
+      for (const [x, z] of side(1)) g.lineTo(px(x), px(z));
+      for (const [x, z] of side(-1).reverse()) g.lineTo(px(x), px(z));
       g.fill();
     }
     // overpasses: the raised road drawn over the crossing, edged dark
@@ -115,10 +122,11 @@ export class Minimap {
       g.strokeRect(px(o.x - w / 2), px(o.z - h / 2), w * S, h * S);
     }
     // roundabouts: the island in the middle of the crossing
-    for (const [i, j] of city.roads.roundabouts) {
+    for (const n of city.net.nodes) {
+      if (n.kind !== 'roundabout') continue;
       g.fillStyle = COLORS.block;
       g.beginPath();
-      g.arc(px(city.roadCoord(i)), px(city.roadCoord(j)), roundaboutConfig.apron * S, 0, Math.PI * 2);
+      g.arc(px(n.x), px(n.z), roundaboutConfig.apron * S, 0, Math.PI * 2);
       g.fill();
     }
     this.base = c;
