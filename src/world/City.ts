@@ -14,6 +14,7 @@ import { dname } from '../ui/i18n';
 import { GROUP_STATIC, tagCollider, type ImpactMaterial, type Surface } from './physics';
 import { Props } from './Props';
 import { bendConfig, bump, overpassConfig as OP, overpassProfile, RoadLayout, roundaboutConfig as RB, type Overpass, type RoadSeg } from './RoadFeatures';
+import { RoadNet } from './RoadNet';
 import { districts, type District, type DistrictId } from '../config/districts';
 
 
@@ -54,6 +55,8 @@ export class City {
   readonly landmarkPos: THREE.Vector3;
   /** roundabouts and rounded corners of this district */
   readonly roads: RoadLayout;
+  /** the road network: traffic, pedestrians and the minimap run on it */
+  readonly net: RoadNet;
   private staticM = new Merger('none', cfg.chunkSize);
   private buildingM = new Merger('facade', cfg.chunkSize);
   /** shiny curtain-wall towers (Financial District) */
@@ -95,6 +98,7 @@ export class City {
     this.timesSquare = new THREE.Vector3(this.roadCoord(ti), 0, this.roadCoord(tj));
     this.landmarkPos = new THREE.Vector3(this.blockCenter(d.landmarkBlock[0]), 0, this.blockCenter(d.landmarkBlock[1]));
     this.roads = new RoadLayout(d);
+    this.net = RoadNet.grid(d, this.roads);
     this.build();
     const bc = (b: [number, number]) => new THREE.Vector3(this.blockCenter(b[0]), 0, this.blockCenter(b[1]));
     const R = rules.touristRadius;

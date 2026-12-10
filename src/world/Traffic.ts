@@ -1,20 +1,11 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
-import { cityConfig, cityPitch as P } from '../config/city';
 import { trafficConfig as cfg } from '../config/traffic';
 import type { Car } from './ParkedCars';
 import { GROUP_PROP, tagCollider } from './physics';
-import { bendConfig, bump, roundaboutConfig, type RoadLayout } from './RoadFeatures';
+import { roundaboutConfig, type RoadLayout } from './RoadFeatures';
+import type { RoadNet } from './RoadNet';
 import { pickVehicle, VEHICLES, VehicleMeshes, type VehicleModel } from './vehicleModels';
-/** Grid directions in (x, z). */
-const DIRS: [number, number][] = [
-  [1, 0],
-  [0, 1],
-  [-1, 0],
-  [0, -1],
-];
-const M = cityConfig.roadWidth / 2; // intersection half size
-const N = cityConfig.blocks;
 
 /** Something a traffic car must not drive into (taxi, pedestrian on the road). */
 export interface Blocker {
@@ -41,8 +32,11 @@ export interface TrafficCar extends Car {
   model: VehicleModel;
   slot: number;
   shadow: number;
-  node: [number, number];
-  dir: number;
+  /** the road the car is on (or just left, in a crossing) and the node its lane starts at */
+  edge: number;
+  from: number;
+  /** lane of the road after the crossing ahead (chosen on entering the crossing) */
+  next: THREE.Vector2[] | null;
   piece: Piece;
   s: number;
   speed: number;
@@ -59,13 +53,14 @@ export interface TrafficCar extends Car {
   fwd: THREE.Vector2;
 }
 
-const right = (d: number, out = new THREE.Vector2()) => out.set(-DIRS[d][1], DIRS[d][0]);
-const nodePos = (i: number, j: number, out = new THREE.Vector2()) => out.set(i * P - (N / 2) * P, j * P - (N / 2) * P);
+/** right of direction d (x right, z down): (−dz, dx) */
+const right = (d: THREE.Vector2, out = new THREE.Vector2()) => out.set(-d.y, d.x);
 const v2 = () => new THREE.Vector2();
+const cross = (a: THREE.Vector2, b: THREE.Vector2) => a.x * b.y - a.y * b.x;
 
 /**
  * Moving city traffic: kinematic cars that drive in the right lane along the road
- * grid, turn at intersections, queue behind each other and stop for the taxi (and honk).
+ * network, turn at intersections, queue behind each other and stop for the taxi (and honk).
  * A hard hit knocks a car loose (it becomes a dynamic body and can be shoved);
  * it gets recycled somewhere out of sight a few seconds later.
  */
@@ -85,6 +80,7 @@ export class Traffic {
     scene: THREE.Scene,
     count: number,
     taxiPos: THREE.Vector3,
+    private net: RoadNet,
     private roads: RoadLayout | null = null,
   ) {
     this.meshes = new VehicleMeshes(VEHICLES, count, true);
@@ -108,8 +104,9 @@ export class Traffic {
         model,
         slot,
         shadow,
-        node: [0, 0],
-        dir: 0,
+        edge: 0,
+        from: 0,
+        next: null,
         piece: { p0: v2(), c: v2(), p1: v2(), len: 1, turn: false, pts: null, cum: [] },
         s: 0,
         speed: 0,
@@ -131,100 +128,96 @@ export class Traffic {
   }
 
   // ------------------------------------------------------------------ route
-  private straightPiece(car: TrafficCar) {
-    const [i, j] = car.node;
-    const d = DIRS[car.dir];
-    const a = nodePos(i, j, this.tmp);
-    const r = right(car.dir, this.tmp2).multiplyScalar(cfg.laneOffset);
-    const pc = car.piece;
-    pc.p0.set(a.x + d[0] * M + r.x, a.y + d[1] * M + r.y);
-    pc.p1.set(a.x + d[0] * (P - M) + r.x, a.y + d[1] * (P - M) + r.y);
-    pc.c.copy(pc.p0).add(pc.p1).multiplyScalar(0.5);
-    pc.len = P - 2 * M;
-    pc.turn = false;
-    pc.pts = null;
-    // a median swings each lane out to its right, round the island
-    const road = d[0] !== 0 ? 'x' : 'z';
-    const k = road === 'x' ? j : i;
-    const seg = road === 'x' ? Math.min(i, i + d[0]) : Math.min(j, j + d[1]);
-    if (!this.roads?.hasMedian(road, k, seg)) return;
-    const ru = right(car.dir, v2());
-    const pts: THREE.Vector2[] = [];
-    const n = 24;
-    for (let q = 0; q <= n; q++) {
-      const f = q / n;
-      const t = d[0] + d[1] > 0 ? f : 1 - f; // section t runs with +x / +z
-      const p = new THREE.Vector2().lerpVectors(pc.p0, pc.p1, f);
-      p.addScaledVector(ru, bendConfig.medianSwing * bump(t));
-      pts.push(p);
-    }
+  private setPolyline(pc: Piece, pts: THREE.Vector2[]) {
     pc.pts = pts;
+    pc.p0.copy(pts[0]);
+    pc.p1.copy(pts[pts.length - 1]);
     pc.cum = [0];
     for (let q = 1; q < pts.length; q++) pc.cum.push(pc.cum[q - 1] + pts[q].distanceTo(pts[q - 1]));
-    pc.len = pc.cum[pc.cum.length - 1];
+    pc.len = Math.max(0.1, pc.cum[pc.cum.length - 1]);
   }
 
-  /** Turn (or go straight) through the intersection at the end of the current road. */
+  /** Drive down the lane of the car's road (from `car.from` to the other end). */
+  private straightPiece(car: TrafficCar) {
+    const lane = car.next ?? this.net.lane(this.net.edges[car.edge], car.from, cfg.laneOffset);
+    car.next = null;
+    this.setPolyline(car.piece, lane);
+    car.piece.turn = false;
+  }
+
+  /** Turn (or go straight) through the node at the end of the current road. */
   private turnPiece(car: TrafficCar) {
-    const ni = car.node[0] + DIRS[car.dir][0];
-    const nj = car.node[1] + DIRS[car.dir][1];
-    const options: number[] = [];
-    for (let d2 = 0; d2 < 4; d2++) {
-      if (d2 === (car.dir + 2) % 4) continue;
-      const ti = ni + DIRS[d2][0];
-      const tj = nj + DIRS[d2][1];
-      if (ti < 0 || tj < 0 || ti > N || tj > N) continue;
-      options.push(d2);
-    }
-    let d2: number;
-    if (this.roads?.overpassAt(ni, nj)) d2 = car.dir; // over the bridge or under it: no turning there
-    else if (!options.length) d2 = (car.dir + 2) % 4; // corner dead end: U-turn
-    else if (options.includes(car.dir) && Math.random() < cfg.straightChance) d2 = car.dir;
-    else {
-      const turns = options.filter((o) => o !== car.dir);
-      d2 = turns.length ? turns[Math.floor(Math.random() * turns.length)] : car.dir;
-    }
-    const n = nodePos(ni, nj, this.tmp);
-    const d = DIRS[car.dir];
-    const e = DIRS[d2];
-    const r1 = right(car.dir, v2()).multiplyScalar(cfg.laneOffset);
-    const r2 = right(d2, v2()).multiplyScalar(cfg.laneOffset);
+    const net = this.net;
+    const edge = net.edges[car.edge];
+    const node = net.nodes[net.other(edge, car.from)];
     const pc = car.piece;
-    pc.p0.set(n.x - d[0] * M + r1.x, n.y - d[1] * M + r1.y);
-    pc.p1.set(n.x + e[0] * M + r2.x, n.y + e[1] * M + r2.y);
-    const rb = this.roads?.isRoundabout(ni, nj) ?? false;
-    if (rb) {
+    const pts = pc.pts!;
+    const p0 = v2().copy(pts[pts.length - 1]);
+    const d = v2().subVectors(pts[pts.length - 1], pts[pts.length - 2]).normalize();
+    // the ways on, each with its lane and the direction it leaves in
+    const ways = node.edges
+      .filter((id) => id !== edge.id)
+      .map((id) => {
+        const lane = net.lane(net.edges[id], node.id, cfg.laneOffset);
+        return { id, lane, e: v2().subVectors(lane[1], lane[0]).normalize() };
+      });
+    let way: (typeof ways)[number];
+    if (!ways.length) {
+      // dead end: U-turn back down the same road
+      const lane = net.lane(edge, node.id, cfg.laneOffset);
+      way = { id: edge.id, lane, e: v2().subVectors(lane[1], lane[0]).normalize() };
+    } else {
+      const straight = ways.reduce((m, w) => (w.e.dot(d) > m.e.dot(d) ? w : m));
+      const hasStraight = straight.e.dot(d) > 0.7;
+      if (node.kind === 'overpass' || (hasStraight && Math.random() < cfg.straightChance)) way = straight;
+      else {
+        const turns = hasStraight ? ways.filter((w) => w !== straight) : ways;
+        way = turns.length ? turns[Math.floor(Math.random() * turns.length)] : straight;
+      }
+    }
+    const e = way.e;
+    const p1 = way.lane[0];
+    const n = new THREE.Vector2(node.x, node.z);
+    const isStraight = e.dot(d) > 0.7;
+    const isRight = e.dot(right(d, this.tmp)) > 0.7;
+    const isBack = e.dot(d) < -0.7;
+    pc.p0.copy(p0);
+    pc.p1.copy(p1);
+    if (node.kind === 'roundabout') {
       // straight on, left or back: round the island; right: a wide curve past it
-      this.roundaboutPath(pc, n, d, e, d2 === (car.dir + 1) % 4 ? new THREE.Vector2(n.x + (r1.x + r2.x) * 1.55, n.y + (r1.y + r2.y) * 1.55) : null);
-      pc.turn = true;
-      car.node = [ni, nj];
-      car.dir = d2;
-      return;
+      const r1 = right(d, v2()).multiplyScalar(cfg.laneOffset);
+      const r2 = right(e, v2()).multiplyScalar(cfg.laneOffset);
+      this.roundaboutPath(pc, n, d, e, isRight ? n.clone().addScaledVector(r1.add(r2), 1.55) : null);
+    } else {
+      pc.pts = null;
+      if (isStraight) pc.c.copy(p0).add(p1).multiplyScalar(0.5);
+      else if (isBack) pc.c.copy(n).addScaledVector(d, node.r);
+      else {
+        // control point: where the incoming and outgoing lane lines meet
+        const t = cross(this.tmp2.subVectors(p1, p0), e) / cross(d, e);
+        pc.c.copy(p0).addScaledVector(d, Math.max(0.5, t));
+      }
+      let len = 0;
+      const prev = v2().copy(pc.p0);
+      const cur = v2();
+      for (let k = 1; k <= 8; k++) {
+        this.evalPiece(pc, k / 8, cur);
+        len += cur.distanceTo(prev);
+        prev.copy(cur);
+      }
+      pc.len = Math.max(0.1, len);
     }
-    pc.pts = null;
-    if (d2 === car.dir) pc.c.copy(pc.p0).add(pc.p1).multiplyScalar(0.5);
-    else if (d2 === (car.dir + 2) % 4) pc.c.set(n.x + d[0] * M, n.y + d[1] * M);
-    else pc.c.set(n.x + r1.x + r2.x, n.y + r1.y + r2.y);
-    // approximate arc length
-    let len = 0;
-    const prev = v2().copy(pc.p0);
-    const cur = v2();
-    for (let k = 1; k <= 8; k++) {
-      this.evalPiece(pc, k / 8, cur);
-      len += cur.distanceTo(prev);
-      prev.copy(cur);
-    }
-    pc.len = len;
-    pc.turn = d2 !== car.dir;
-    car.node = [ni, nj];
-    car.dir = d2;
+    pc.turn = !isStraight || node.kind === 'roundabout';
+    car.edge = way.id;
+    car.from = node.id;
+    car.next = way.lane;
   }
 
   /**
    * Counter-clockwise round the island (right-hand traffic): in along the lane, onto the ring,
    * off again at the exit, then smoothed. Angles are measured as atan2(x, z) round the centre.
    */
-  private roundaboutPath(pc: Piece, n: THREE.Vector2, d: [number, number], e: [number, number], corner: THREE.Vector2 | null) {
+  private roundaboutPath(pc: Piece, n: THREE.Vector2, d: THREE.Vector2, e: THREE.Vector2, corner: THREE.Vector2 | null) {
     const R = roundaboutConfig.ring;
     const ang = (p: THREE.Vector2) => Math.atan2(p.x - n.x, p.y - n.y);
     const a0 = ang(pc.p0);
@@ -232,14 +225,14 @@ export class Traffic {
     while (span <= 0.05) span += Math.PI * 2;
     while (span > Math.PI * 2 + 0.05) span -= Math.PI * 2;
     const m = Math.min(0.45, span * 0.3);
-    let pts: THREE.Vector2[] = [pc.p0.clone(), new THREE.Vector2(pc.p0.x + d[0] * 1.2, pc.p0.y + d[1] * 1.2)];
+    let pts: THREE.Vector2[] = [pc.p0.clone(), new THREE.Vector2(pc.p0.x + d.x * 1.2, pc.p0.y + d.y * 1.2)];
     const steps = corner ? -1 : Math.max(1, Math.ceil((span - 2 * m) / 0.3));
     if (corner) pts.push(corner);
     for (let k = 0; k <= steps; k++) {
       const a = a0 + m + ((span - 2 * m) * k) / steps;
       pts.push(new THREE.Vector2(n.x + Math.sin(a) * R, n.y + Math.cos(a) * R));
     }
-    pts.push(new THREE.Vector2(pc.p1.x - e[0] * 1.2, pc.p1.y - e[1] * 1.2), pc.p1.clone());
+    pts.push(new THREE.Vector2(pc.p1.x - e.x * 1.2, pc.p1.y - e.y * 1.2), pc.p1.clone());
     // Chaikin smoothing, ends kept
     for (let it = 0; it < 3; it++) {
       const s: THREE.Vector2[] = [pts[0]];
@@ -251,10 +244,7 @@ export class Traffic {
       s.push(pts[pts.length - 1]);
       pts = s;
     }
-    pc.pts = pts;
-    pc.cum = [0];
-    for (let k = 1; k < pts.length; k++) pc.cum.push(pc.cum[k - 1] + pts[k].distanceTo(pts[k - 1]));
-    pc.len = pc.cum[pc.cum.length - 1];
+    this.setPolyline(pc, pts);
   }
 
   /** Segment k of a polyline piece and the fraction f along it at parameter t. */
@@ -298,7 +288,6 @@ export class Traffic {
     return out.normalize();
   }
 
-  /** Put a car on a random road piece away from the taxi and from other cars. */
   /** Could the player see a car at (x, z)? Down the street ahead of the taxi counts as visible. */
   private visible(x: number, z: number, taxiPos: THREE.Vector3, fwd: THREE.Vector3) {
     const dx = x - taxiPos.x;
@@ -311,16 +300,13 @@ export class Traffic {
     return along > 0.3 && lateral < 14;
   }
 
+  /** Put a car on a random road piece away from the taxi and from other cars. */
   private respawn(car: TrafficCar, taxiPos: THREE.Vector3, minDist: number, maxDist = Infinity, fwd?: THREE.Vector3) {
     for (let attempt = 0; attempt < 80; attempt++) {
-      const dir = Math.floor(Math.random() * 4);
-      const i = Math.floor(Math.random() * (N + 1));
-      const j = Math.floor(Math.random() * (N + 1));
-      const ti = i + DIRS[dir][0];
-      const tj = j + DIRS[dir][1];
-      if (ti < 0 || tj < 0 || ti > N || tj > N) continue;
-      car.node = [i, j];
-      car.dir = dir;
+      const e = this.net.edges[Math.floor(Math.random() * this.net.edges.length)];
+      car.edge = e.id;
+      car.from = Math.random() < 0.5 ? e.a : e.b;
+      car.next = null;
       this.straightPiece(car);
       car.s = Math.random() * car.piece.len;
       this.evalPiece(car.piece, car.s / car.piece.len, car.pos);

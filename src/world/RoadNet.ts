@@ -1,0 +1,166 @@
+import * as THREE from 'three';
+import { cityConfig as cfg, cityPitch as P } from '../config/city';
+import type { District } from '../config/districts';
+import { bendConfig, bump, type RoadLayout } from './RoadFeatures';
+
+/**
+ * The road network of a district: nodes (crossings, roundabouts, overpass crossings, dead ends),
+ * edges (roads of any shape between two nodes: a centre-line polyline) and blocks (the areas between
+ * the roads: curb polygons). Traffic, pedestrians, the minimap and the city's roads are built from it,
+ * so a district does not have to be a square grid. `RoadNet.grid` makes the classic 10 × 10 grid.
+ */
+export type NodeKind = 'cross' | 'roundabout' | 'overpass' | 'end';
+export type BlockKind = 'lot' | 'park' | 'plaza' | 'site' | 'yard' | 'landmark';
+
+export interface NetNode {
+  id: number;
+  x: number;
+  z: number;
+  kind: NodeKind;
+  /** edges meeting here */
+  edges: number[];
+  /** clearance (m): lanes stop this far from the node centre, the crossing lies inside */
+  r: number;
+}
+
+export interface NetEdge {
+  id: number;
+  a: number;
+  b: number;
+  /** centre line from node a to node b (both node centres included) */
+  pts: THREE.Vector2[];
+  /** running length along pts */
+  cum: number[];
+  len: number;
+  width: number;
+  name: string;
+  /** island in the middle: the lanes swing out round it */
+  median: boolean;
+}
+
+export interface NetBlock {
+  id: number;
+  /** curb line, counter-clockwise seen from above (x right, z down on the map: clockwise there) */
+  poly: THREE.Vector2[];
+  kind: BlockKind;
+  /** grid cell for blocks of a grid layout (their content builders are grid based) */
+  cell: [number, number] | null;
+}
+
+const v2 = (x = 0, y = 0) => new THREE.Vector2(x, y);
+
+export class RoadNet {
+  readonly nodes: NetNode[] = [];
+  readonly edges: NetEdge[] = [];
+  readonly blocks: NetBlock[] = [];
+
+  addNode(x: number, z: number, kind: NodeKind = 'cross', r = cfg.roadWidth / 2) {
+    const n: NetNode = { id: this.nodes.length, x, z, kind, edges: [], r };
+    this.nodes.push(n);
+    return n;
+  }
+
+  /** A road from node a to node b; `via` are extra centre-line points in between (curves). */
+  addEdge(a: number, b: number, name: string, via: THREE.Vector2[] = [], width: number = cfg.roadWidth, median = false) {
+    const A = this.nodes[a];
+    const B = this.nodes[b];
+    const pts = [v2(A.x, A.z), ...via, v2(B.x, B.z)];
+    const cum = [0];
+    for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + pts[k].distanceTo(pts[k - 1]));
+    const e: NetEdge = { id: this.edges.length, a, b, pts, cum, len: cum[cum.length - 1], width, name, median };
+    this.edges.push(e);
+    A.edges.push(e.id);
+    B.edges.push(e.id);
+    return e;
+  }
+
+  other(e: NetEdge, node: number) {
+    return e.a === node ? e.b : e.a;
+  }
+
+  /** Point and unit direction on an edge's centre line at distance s from node a. */
+  at(e: NetEdge, s: number, out = v2(), dir?: THREE.Vector2) {
+    const c = e.cum;
+    s = Math.max(0, Math.min(e.len, s));
+    let k = 0;
+    while (k < c.length - 2 && c[k + 1] < s) k++;
+    const l = c[k + 1] - c[k];
+    const f = l > 1e-6 ? (s - c[k]) / l : 0;
+    out.copy(e.pts[k]).lerp(e.pts[k + 1], f);
+    if (dir) dir.subVectors(e.pts[k + 1], e.pts[k]).normalize();
+    return out;
+  }
+
+  /**
+   * The right-hand lane of edge e when leaving node `from`: a polyline between the two nodes'
+   * clearances, `offset` m right of the centre line (plus the swing round a median).
+   */
+  lane(e: NetEdge, from: number, offset: number) {
+    const fwd = e.a === from;
+    const s0 = this.nodes[from].r;
+    const s1 = e.len - this.nodes[this.other(e, from)].r;
+    const span = Math.max(0.1, s1 - s0);
+    // sample: every polyline joint plus enough points for a smooth median swing
+    const n = e.median ? 24 : Math.max(1, e.pts.length - 1) * (e.pts.length > 2 ? 6 : 1);
+    const out: THREE.Vector2[] = [];
+    const p = v2();
+    const d = v2();
+    for (let q = 0; q <= n; q++) {
+      const f = q / n;
+      const s = fwd ? s0 + f * span : e.len - (s0 + f * span);
+      this.at(e, s, p, d);
+      if (!fwd) d.negate();
+      const swing = e.median ? bendConfig.medianSwing * bump(f) : 0;
+      // right of the direction of travel (x right, z down): (−dz, dx)
+      out.push(v2(p.x - d.y * (offset + swing), p.y + d.x * (offset + swing)));
+    }
+    return out;
+  }
+
+  /** Classic layout: blocks × blocks square blocks on a regular road grid. */
+  static grid(d: District, roads: RoadLayout) {
+    const net = new RoadNet();
+    const N = cfg.blocks;
+    const coord = (k: number) => k * P - (N / 2) * P;
+    const id = (i: number, j: number) => i * (N + 1) + j;
+    for (let i = 0; i <= N; i++) {
+      for (let j = 0; j <= N; j++) {
+        const kind: NodeKind = roads.isRoundabout(i, j) ? 'roundabout' : roads.overpassAt(i, j) ? 'overpass' : 'cross';
+        net.addNode(coord(i), coord(j), kind);
+      }
+    }
+    for (let i = 0; i <= N; i++) {
+      for (let j = 0; j <= N; j++) {
+        // along x (a street at z = coord(j)) and along z (an avenue at x = coord(i))
+        if (i < N) net.addEdge(id(i, j), id(i + 1, j), d.streets[j] ?? '', [], cfg.roadWidth, roads.hasMedian('x', j, i));
+        if (j < N) net.addEdge(id(i, j), id(i, j + 1), d.avenues[i] ?? '', [], cfg.roadWidth, roads.hasMedian('z', i, j));
+      }
+    }
+    const has = (list: [number, number][], i: number, j: number) => list.some(([a, b]) => a === i && b === j);
+    const h = cfg.blockSize / 2;
+    for (let i = 0; i < N; i++) {
+      for (let j = 0; j < N; j++) {
+        const cx = coord(i) + P / 2;
+        const cz = coord(j) + P / 2;
+        const kind: BlockKind = has(d.parkBlocks, i, j)
+          ? 'park'
+          : has(d.plazaBlocks, i, j)
+            ? 'plaza'
+            : has(d.constructionBlocks, i, j)
+              ? 'site'
+              : has(d.yardBlocks, i, j)
+                ? 'yard'
+                : d.landmarkBlock[0] === i && d.landmarkBlock[1] === j
+                  ? 'landmark'
+                  : 'lot';
+        net.blocks.push({
+          id: net.blocks.length,
+          poly: [v2(cx - h, cz - h), v2(cx + h, cz - h), v2(cx + h, cz + h), v2(cx - h, cz + h)],
+          kind,
+          cell: [i, j],
+        });
+      }
+    }
+    return net;
+  }
+}
