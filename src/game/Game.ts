@@ -85,6 +85,7 @@ export class Game {
   private fx: DriftEffects;
   private confetti: Confetti;
   private minimap: Minimap;
+  private levelStartPending = false;
   private column: LightColumn;
   /** gold column over the sight a tourist wants to see */
   private sightColumn: LightColumn;
@@ -506,6 +507,8 @@ export class Game {
         this.readySent = true;
         requestAnimationFrame(() => {
           this.platform.gameReady();
+          if (this.levelStartPending) this.platform.message('level_started');
+          this.levelStartPending = false;
           // recorded sounds load after the first playable frame, so they never delay it
           samples.preload();
         });
@@ -565,7 +568,9 @@ export class Game {
     this.state = 'playing';
     AudioEngine.instance.setPaused('pause-user', false);
     this.lastTime = performance.now();
-    this.platform.message('level_started');
+    // the first-start round begins before game_ready: the message follows it then
+    if (this.readySent) this.platform.message('level_started');
+    else this.levelStartPending = true;
     this.tutorial.start(this.hud);
     this.showRule(2.8);
   }
