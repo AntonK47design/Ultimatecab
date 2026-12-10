@@ -1,5 +1,5 @@
 import { vibrate } from '../game/Settings';
-import { device } from '../platform/device';
+import { device, switchToTouch } from '../platform/device';
 import type { Input, InputState } from '../input/Input';
 
 type ButtonId = 'left' | 'right' | 'gas' | 'brake';
@@ -67,6 +67,8 @@ export class TouchControls {
   }
 
   private onDown(e: PointerEvent) {
+    // menus pick up the touch hints the next time they are drawn
+    if (e.pointerType === 'touch' && switchToTouch()) this.show();
     if (!this.visible || !this.enabled || e.pointerType === 'mouse') return;
     const id = this.hit(e.clientX, e.clientY);
     if (!id) return;
