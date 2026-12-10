@@ -835,6 +835,8 @@ export class Game {
     AudioEngine.instance.updateListener(this.cam.camera);
     this.cam.camera.getWorldDirection(this.lookDir).setY(0).normalize();
     this.lighting.update(frameDt, this.taxi.renderPos, this.lookDir);
+    this.city?.cars.cull(this.cam.camera);
+    this.traffic?.cull(this.cam.camera);
     this.renderer.render(this.scene, this.cam.camera);
     this.updateResolution(frameDt);
     this.speedo.update(this.taxi.forwardSpeed, this.taxi.gearbox.rpm, this.taxi.gearbox.label);

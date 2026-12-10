@@ -65,6 +65,11 @@ export class ParkedCars {
     this.pending = [];
   }
 
+  /** before rendering: level of detail and view culling */
+  cull(camera: THREE.Camera) {
+    this.meshes?.cull(camera);
+  }
+
   sync() {
     let dirty = false;
     for (const c of this.cars) {
