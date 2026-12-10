@@ -46,13 +46,15 @@ export class TargetArrow {
     }
   }
 
-  update(dt: number, taxiPos: THREE.Vector3, target: THREE.Vector3 | null) {
+  update(dt: number, taxiPos: THREE.Vector3, target: THREE.Vector3 | null, cameraY = -Infinity) {
     this.t += dt;
     if (!target) return;
     const want = Math.atan2(-(target.x - taxiPos.x), -(target.z - taxiPos.z));
     const diff = Math.atan2(Math.sin(want - this.yaw), Math.cos(want - this.yaw));
     this.yaw += diff * Math.min(1, dt * 8);
-    this.root.position.set(taxiPos.x, taxiPos.y + gameConfig.arrowHeight + Math.sin(this.t * 3) * 0.1, taxiPos.z);
+    // above the camera's eye line: the arrow then shows against the buildings, not over the road ahead
+    const y = Math.max(taxiPos.y + gameConfig.arrowHeight, cameraY + gameConfig.arrowAboveCamera);
+    this.root.position.set(taxiPos.x, y + Math.sin(this.t * 3) * 0.1, taxiPos.z);
     // tip raised so the flat top faces the chase camera instead of being seen edge-on
     this.root.rotation.set(0.5, this.yaw, 0);
   }

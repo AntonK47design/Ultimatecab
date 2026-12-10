@@ -914,7 +914,7 @@ export class Game {
       return;
     }
     this.arrow.setMode(target.kind);
-    this.arrow.update(dt, this.taxi.renderPos, target.pos);
+    this.arrow.update(dt, this.taxi.renderPos, target.pos, this.cam.camera.position.y);
     const d = Math.hypot(target.pos.x - this.taxi.renderPos.x, target.pos.z - this.taxi.renderPos.z);
     const at = this.taxi.renderPos.clone();
     at.y += 3.1;
