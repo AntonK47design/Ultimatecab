@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { cityConfig as cfg } from '../config/city';
 import { minimapConfig as M } from '../config/minimap';
 import type { City } from '../world/City';
+import { roundaboutConfig } from '../world/RoadFeatures';
 
 type Marker = { pos: THREE.Vector3; kind: 'passenger' | 'destination' };
 
@@ -78,9 +79,16 @@ export class Minimap {
         const cx = city.blockCenter(i);
         const cz = city.blockCenter(j);
         g.beginPath();
-        g.roundRect(px(cx - B / 2), px(cz - B / 2), B * S, B * S, 3 * S);
+        g.roundRect(px(cx - B / 2), px(cz - B / 2), B * S, B * S, city.roads.blockCorners(i, j).map((r) => Math.max(3, r) * S));
         g.fill();
       }
+    }
+    // roundabouts: the island in the middle of the crossing
+    for (const [i, j] of city.roads.roundabouts) {
+      g.fillStyle = COLORS.block;
+      g.beginPath();
+      g.arc(px(city.roadCoord(i)), px(city.roadCoord(j)), roundaboutConfig.apron * S, 0, Math.PI * 2);
+      g.fill();
     }
     this.base = c;
   }
