@@ -34,8 +34,8 @@ is saved; stars unlock the next districts.
 - Daily bonus: once per day, streak of 7 days ($50 … $400), can be doubled with a rewarded ad (`daily`).
 - Garage vehicles (`src/config/cars.ts`), each with its own body, colliders, sound and handling:
   - **Yellow Cab** – the all-rounder (start).
-  - **London Cab** ($3,000) – tall and black with an amber roof lamp, heavy, sways more, very tight turning circle.
-  - **Scooter** ($5,000) – light and quick off the line, leans into corners (wheels included), rider in a
+  - **London Cab** ($1,500) – tall and black with an amber roof lamp, heavy, sways more, very tight turning circle.
+  - **Scooter** ($2,500) – light and quick off the line, leans into corners (wheels included), rider in a
     yellow helmet and a lit TAXI box on the rack. Physics keeps four narrow invisible wheel rays.
   The "Classic" paint job is each vehicle's own colour; other paint jobs work on all of them.
   The garage turns the selected vehicle slowly in 3D next to the panel.

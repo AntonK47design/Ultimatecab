@@ -64,7 +64,7 @@ export const cars: CarModel[] = [
   {
     // heavy and tall: sways more, but turns on a coin like the real thing
     id: 'london',
-    price: 3000,
+    price: 1500,
     color: 0x1e1e24,
     handling: {
       mass: 1700,
@@ -97,7 +97,7 @@ export const cars: CarModel[] = [
   {
     // light and nimble: leans into corners, quick off the line, bounces off cars
     id: 'vespa',
-    price: 5000,
+    price: 2500,
     color: 0x7fd6c2,
     handling: {
       mass: 520,
