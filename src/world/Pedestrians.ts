@@ -2,6 +2,23 @@ import * as THREE from 'three';
 import { cityConfig, cityPitch as P } from '../config/city';
 import { pedestrianConfig as cfg } from '../config/pedestrians';
 import { randomLook } from '../passengers/Passenger';
+import { palette } from '../config/palette';
+import {
+  addCrowdAttributes,
+  armGeometry,
+  bagGeometry,
+  crowdMaterial,
+  hairGeometry,
+  headGeometry,
+  legGeometry,
+  outfitOf,
+  RIG,
+  setCrowdColors,
+  slotColors,
+  torsoGeometry,
+  type BodyKind,
+  type HairKind,
+} from './personKit';
 import type { Blocker, TrafficCar } from './Traffic';
 
 const N = cityConfig.blocks;
@@ -50,6 +67,19 @@ interface Ped {
   pitchDir: number;
   pitch0: number;
   voicePitch: number;
+  // look: which instanced parts draw this pedestrian
+  build: number;
+  torso: [Part, number];
+  hair: [Part, number];
+  bag: number;
+  /** head turn while waiting / looking around */
+  look: number;
+}
+
+/** One instanced body part; pedestrians that use it get consecutive instance slots. */
+interface Part {
+  mesh: THREE.InstancedMesh;
+  used: number;
 }
 
 const blockCenter = (i: number) => (i + 0.5) * P - (N / 2) * P;
@@ -66,12 +96,16 @@ export class Pedestrians {
   readonly onRoad: Blocker[] = [];
   onScream: (at: THREE.Vector3, pitch: number) => void = () => {};
   onScold: (at: THREE.Vector3, pitch: number) => void = () => {};
-  private torso: THREE.InstancedMesh;
-  private head: THREE.InstancedMesh;
-  private hair: THREE.InstancedMesh;
-  private legs: THREE.InstancedMesh;
-  private arms: THREE.InstancedMesh;
+  private legs: Part;
+  private arms: Part;
+  private heads: Part;
+  private bags: Part;
+  private blobs: THREE.InstancedMesh;
+  private torsos = new Map<BodyKind, Part>();
+  private hairs = new Map<HairKind, Part>();
+  private parts: Part[] = [];
   private root = new THREE.Matrix4();
+  private hipM = new THREE.Matrix4();
   private m = new THREE.Matrix4();
   private tmp = new THREE.Matrix4();
   private v = new THREE.Vector3();
@@ -81,23 +115,51 @@ export class Pedestrians {
   private screamCooldown = 0;
 
   constructor(scene: THREE.Scene, count: number, taxiPos: THREE.Vector3) {
-    const mat = () => new THREE.MeshLambertMaterial({ flatShading: true });
-    const legGeo = new THREE.BoxGeometry(0.17, 0.8, 0.19).translate(0, -0.4, 0);
-    const armGeo = new THREE.BoxGeometry(0.12, 0.6, 0.13).translate(0, -0.28, 0);
-    this.torso = new THREE.InstancedMesh(new THREE.BoxGeometry(0.46, 0.62, 0.27), mat(), count);
-    this.head = new THREE.InstancedMesh(new THREE.BoxGeometry(0.27, 0.29, 0.27), mat(), count);
-    this.hair = new THREE.InstancedMesh(new THREE.BoxGeometry(0.29, 0.1, 0.29), mat(), count);
-    this.legs = new THREE.InstancedMesh(legGeo, mat(), count * 2);
-    this.arms = new THREE.InstancedMesh(armGeo, mat(), count * 2);
-    const c = new THREE.Color();
+    const mat = crowdMaterial();
+    const part = (geo: THREE.BufferGeometry, n: number): Part => {
+      const mesh = new THREE.InstancedMesh(addCrowdAttributes(geo, n), mat, n);
+      mesh.count = 0;
+      const p = { mesh, used: 0 };
+      this.parts.push(p);
+      return p;
+    };
+    const take = (p: Part, n = 1) => {
+      const i = p.used;
+      p.used += n;
+      p.mesh.count = p.used;
+      return i;
+    };
+    this.legs = part(legGeometry(), count * 2);
+    this.arms = part(armGeometry(), count * 2);
+    this.heads = part(headGeometry(), count);
+    this.bags = part(bagGeometry(), count);
+    this.blobs = new THREE.InstancedMesh(
+      new THREE.CircleGeometry(0.42, 10).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: palette.shadow, transparent: true, opacity: 0.28, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }),
+      count,
+    );
+    this.blobs.userData.noShadow = true;
     for (let i = 0; i < count; i++) {
       const look = randomLook();
-      this.torso.setColorAt(i, c.set(look.shirt));
-      this.head.setColorAt(i, c.set(look.skin));
-      this.hair.setColorAt(i, c.set(look.hair));
+      const o = outfitOf(look);
+      const cols = slotColors(look);
+      if (!this.torsos.has(o.body)) this.torsos.set(o.body, part(torsoGeometry(o.body), count));
+      if (!this.hairs.has(o.hair)) this.hairs.set(o.hair, part(hairGeometry(o.hair), count));
+      const torso = this.torsos.get(o.body)!;
+      const hair = this.hairs.get(o.hair)!;
+      const ti = take(torso);
+      const hi = take(hair);
+      const bi = o.bag ? take(this.bags) : -1;
+      take(this.heads);
+      take(this.legs, 2);
+      take(this.arms, 2);
+      setCrowdColors(torso.mesh.geometry, ti, cols);
+      setCrowdColors(hair.mesh.geometry, hi, cols);
+      setCrowdColors(this.heads.mesh.geometry, i, cols);
+      if (bi >= 0) setCrowdColors(this.bags.mesh.geometry, bi, cols);
       for (const k of [0, 1]) {
-        this.legs.setColorAt(i * 2 + k, c.set(look.pants));
-        this.arms.setColorAt(i * 2 + k, c.set(look.shirt));
+        setCrowdColors(this.legs.mesh.geometry, i * 2 + k, cols);
+        setCrowdColors(this.arms.mesh.geometry, i * 2 + k, cols);
       }
       const p: Ped = {
         block: [0, 0],
@@ -119,11 +181,16 @@ export class Pedestrians {
         pitchDir: 1,
         pitch0: 0,
         voicePitch: look.voicePitch,
+        build: o.build,
+        torso: [torso, ti],
+        hair: [hair, hi],
+        bag: bi,
+        look: 0,
       };
       this.peds.push(p);
       this.place(p, taxiPos, 8, cfg.spawnMaxDist);
     }
-    for (const m of [this.torso, this.head, this.hair, this.legs, this.arms]) {
+    for (const m of [...this.parts.map((p) => p.mesh), this.blobs]) {
       m.frustumCulled = false;
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       scene.add(m);
@@ -391,37 +458,80 @@ export class Pedestrians {
     const pi = Math.PI;
     this.peds.forEach((p, i) => {
       // root: feet position, yaw, pitch about the hips (dives)
-      this.e.set(p.pitch, p.yaw, 0);
+      this.e.set(p.pitch, p.yaw, 0, 'YXZ');
       this.q.setFromEuler(this.e);
       this.v.set(p.scale, p.scale, p.scale);
       this.root.compose(this.tmpPos(p.pos.x, p.pos.y + 0.9 * p.scale, p.pos.z), this.q, this.v);
       this.root.multiply(this.tmp.makeTranslation(0, -0.9, 0));
+
       const walking = p.mode === 'walk' || p.mode === 'cross' || p.mode === 'return';
-      const sw = walking ? Math.sin(p.phase) * 0.6 : 0;
-      const bob = walking ? Math.abs(Math.cos(p.phase)) * 0.04 : 0;
-      this.set(this.torso, i, 0, 1.13 + bob, 0, 0, 0);
-      this.set(this.head, i, 0, 1.6 + bob, 0, 0, 0);
-      this.set(this.hair, i, 0, 1.77 + bob, -0.02, 0, 0);
-      this.set(this.legs, i * 2, -0.1, 0.82, 0, sw, 0);
-      this.set(this.legs, i * 2 + 1, 0.1, 0.82, 0, -sw, 0);
+      const sw = walking ? Math.sin(p.phase) * 0.55 : 0;
+      const bob = walking ? Math.abs(Math.cos(p.phase)) * 0.045 : 0;
+      // hips: forward lean when walking, a little counter-twist to the stride
+      let lean = walking ? 0.06 : 0;
+      let twist = sw * 0.14;
+      let roll = 0;
+      let headX = 0;
+      let headY = 0;
+      let legL = sw;
+      let legR = -sw;
       let armL = -sw * 0.8;
       let armR = sw * 0.8;
-      let raiseL = 0.08;
-      let raiseR = -0.08;
+      let raiseL = -0.07;
+      let raiseR = 0.07;
       if (p.mode === 'dodge' || p.mode === 'down') {
         armL = armR = -pi * 0.9; // arms forward, superhero dive
+        raiseL = -0.25;
+        raiseR = 0.25;
+        legL = 0.25;
+        legR = 0.45;
+        headX = -0.5;
+      } else if (p.mode === 'getup') {
+        armL = armR = -0.6;
+        legL = -0.4;
       } else if (p.mode === 'angry') {
         armR = -pi * 0.85 + Math.sin(p.t * 22) * 0.25; // shaking fist
-        raiseR = -0.2;
+        raiseR = 0.2;
+        armL = -0.3;
+        raiseL = -0.45; // other hand on the hip
+        lean = -0.08;
+        headX = -0.12;
+        roll = Math.sin(p.t * 22) * 0.03;
       } else if (p.mode === 'wait') {
-        armL = armR = 0;
-        raiseL = 0.05;
-        raiseR = -0.05;
+        // at the curb: weight on one leg, looking left and right
+        const sway = Math.sin(p.t * 1.4 + p.phase);
+        roll = 0.04 * sway;
+        headY = Math.sin(p.t * 1.6 + p.phase) * 0.7;
+        raiseL = -0.04;
+        raiseR = 0.04;
       }
-      this.set(this.arms, i * 2, -0.3, 1.4 + bob, 0, armL, raiseL);
-      this.set(this.arms, i * 2 + 1, 0.3, 1.4 + bob, 0, armR, raiseR);
+      // hips pivot
+      this.e.set(lean, twist, roll, 'XYZ');
+      this.q.setFromEuler(this.e);
+      this.hipM.compose(this._t2.set(0, RIG.hip + bob, 0), this.q, this.one).premultiply(this.root);
+      const w = p.build;
+      this.scaled(p.torso[0].mesh, p.torso[1], this.hipM, w);
+      if (p.bag >= 0) this.scaled(this.bags.mesh, p.bag, this.hipM, w);
+      // head rides on the hips
+      this.at(this.heads.mesh, i, this.hipM, 0, RIG.neckY, 0, headX, headY, 0);
+      this.at(p.hair[0].mesh, p.hair[1], this.hipM, 0, RIG.neckY, 0, headX, headY, 0);
+      this.at(this.arms.mesh, i * 2, this.hipM, -RIG.shoulderX * w, RIG.shoulderY, 0, armL, 0, raiseL);
+      this.at(this.arms.mesh, i * 2 + 1, this.hipM, RIG.shoulderX * w, RIG.shoulderY, 0, armR, 0, raiseR);
+      this.at(this.legs.mesh, i * 2, this.root, -RIG.legX, RIG.hip + bob, 0, legL, 0, 0);
+      this.at(this.legs.mesh, i * 2 + 1, this.root, RIG.legX, RIG.hip + bob, 0, legR, 0, 0);
+      // blob shadow stays on the ground under the body
+      const gy = this.groundY(p) + 0.025;
+      const s = p.scale * (p.mode === 'dodge' ? 1 - Math.min(0.4, (p.pos.y - gy) * 0.4) : 1);
+      this.m.makeScale(s, 1, s).setPosition(p.pos.x, gy, p.pos.z);
+      this.blobs.setMatrixAt(i, this.m);
     });
-    for (const m of [this.torso, this.head, this.hair, this.legs, this.arms]) m.instanceMatrix.needsUpdate = true;
+    for (const p of this.parts) p.mesh.instanceMatrix.needsUpdate = true;
+    this.blobs.instanceMatrix.needsUpdate = true;
+  }
+
+  private scaled(mesh: THREE.InstancedMesh, idx: number, parent: THREE.Matrix4, w: number) {
+    this.m.makeScale(w, 1, w).premultiply(parent);
+    mesh.setMatrixAt(idx, this.m);
   }
 
   private _p = new THREE.Vector3();
@@ -432,12 +542,12 @@ export class Pedestrians {
   private _e2 = new THREE.Euler();
   private _q2 = new THREE.Quaternion();
   private _t2 = new THREE.Vector3();
-  /** part matrix = root · T(x, y, z) · R(rx, 0, rz) */
-  private set(mesh: THREE.InstancedMesh, idx: number, x: number, y: number, z: number, rx: number, rz: number) {
-    this._e2.set(rx, 0, rz);
+  /** part matrix = parent · T(x, y, z) · R(rx, ry, rz) */
+  private at(mesh: THREE.InstancedMesh, idx: number, parent: THREE.Matrix4, x: number, y: number, z: number, rx: number, ry: number, rz: number) {
+    this._e2.set(rx, ry, rz, 'YXZ');
     this._q2.setFromEuler(this._e2);
     this.m.compose(this._t2.set(x, y, z), this._q2, this.one);
-    this.m.premultiply(this.root);
+    this.m.premultiply(parent);
     mesh.setMatrixAt(idx, this.m);
   }
 }
