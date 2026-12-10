@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { palette } from '../config/palette';
+import { gameConfig } from '../config/game';
 
 /**
  * Own 3D direction arrow floating above the taxi: a chunky flat chevron that
@@ -51,7 +52,7 @@ export class TargetArrow {
     const want = Math.atan2(-(target.x - taxiPos.x), -(target.z - taxiPos.z));
     const diff = Math.atan2(Math.sin(want - this.yaw), Math.cos(want - this.yaw));
     this.yaw += diff * Math.min(1, dt * 8);
-    this.root.position.set(taxiPos.x, taxiPos.y + 2.2 + Math.sin(this.t * 3) * 0.1, taxiPos.z);
+    this.root.position.set(taxiPos.x, taxiPos.y + gameConfig.arrowHeight + Math.sin(this.t * 3) * 0.1, taxiPos.z);
     // tip raised so the flat top faces the chase camera instead of being seen edge-on
     this.root.rotation.set(0.5, this.yaw, 0);
   }

@@ -6,6 +6,7 @@ export const gameConfig = {
   /** dynamic resolution never goes below this, nor below the allowed max × share */
   minPixelRatio: 1,
   minPixelRatioShare: 0.7,
+  arrowHeight: 2.75, // m above the taxi: the direction arrow floats here
   fogNear: 60,
   fogFar: 220, // at high quality; also the camera's far plane
   /** view distance per graphics quality (fog end, m): less city to draw on weak phones */
