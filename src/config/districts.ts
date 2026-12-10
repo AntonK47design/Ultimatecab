@@ -78,8 +78,13 @@ export interface District {
   roundCorners: number;
   /** overpasses: the road along `axis` climbs over this crossing, the cross road runs under it */
   overpasses: { node: [number, number]; axis: 'x' | 'z' }[];
-  /** curve roads through these blocks, round corner 0 (−x−z), 1 (+x−z), 2 (+x+z) or 3 (−x+z) */
-  curves: { block: [number, number]; corner: 0 | 1 | 2 | 3 }[];
+  /**
+   * bends: the road along `road` ('x' = a street, 'z' = an avenue) with index k swings sideways by
+   * `amp` m between crossings seg and seg + 1 (+ towards +z / +x); rules in world/RoadFeatures.ts
+   */
+  bends: { road: 'x' | 'z'; k: number; seg: number; amp: number }[];
+  /** medians: an island with trees on this road section, both directions swing round it */
+  medians: { road: 'x' | 'z'; k: number; seg: number }[];
   /** glass towers: their colours (drawn with a shiny curtain-wall texture) and share of buildings */
   glassColors: number[];
   glassShare: number;
@@ -147,7 +152,14 @@ export const districts: District[] = [
     roundabouts: [[2, 3], [7, 2], [8, 7], [2, 7], [5, 8]],
     roundCorners: 0.35,
     overpasses: [{ node: [3, 5], axis: 'z' }, { node: [7, 4], axis: 'x' }],
-    curves: [{ block: [4, 1], corner: 1 }, { block: [8, 4], corner: 2 }, { block: [1, 4], corner: 0 }, { block: [6, 8], corner: 3 }, { block: [0, 1], corner: 0 }],
+    bends: [
+      { road: 'z', k: 7, seg: 8, amp: 5 },
+      { road: 'x', k: 2, seg: 4, amp: -5 },
+      { road: 'z', k: 2, seg: 3, amp: 5 },
+      { road: 'x', k: 7, seg: 4, amp: 5 },
+      { road: 'x', k: 9, seg: 1, amp: -5 },
+    ],
+    medians: [{ road: 'z', k: 6, seg: 0 }, { road: 'x', k: 1, seg: 2 }, { road: 'z', k: 8, seg: 4 }, { road: 'x', k: 8, seg: 6 }],
     glassColors: [],
     glassShare: 0,
     centreMinHeight: 26,
@@ -195,7 +207,14 @@ export const districts: District[] = [
     roundabouts: [[2, 4], [8, 2], [7, 7], [3, 8]],
     roundCorners: 0.35,
     overpasses: [{ node: [3, 3], axis: 'z' }, { node: [7, 4], axis: 'z' }, { node: [5, 8], axis: 'x' }],
-    curves: [{ block: [1, 5], corner: 3 }, { block: [8, 4], corner: 1 }, { block: [5, 1], corner: 0 }, { block: [8, 8], corner: 2 }, { block: [0, 1], corner: 1 }],
+    bends: [
+      { road: 'z', k: 2, seg: 5, amp: 5 },
+      { road: 'x', k: 2, seg: 6, amp: -5 },
+      { road: 'z', k: 9, seg: 6, amp: -5 },
+      { road: 'x', k: 9, seg: 3, amp: 5 },
+      { road: 'x', k: 1, seg: 4, amp: 5 },
+    ],
+    medians: [{ road: 'z', k: 1, seg: 2 }, { road: 'x', k: 6, seg: 1 }, { road: 'z', k: 8, seg: 8 }, { road: 'x', k: 3, seg: 8 }],
     glassColors: [],
     glassShare: 0,
     centreMinHeight: 11,
@@ -243,7 +262,21 @@ export const districts: District[] = [
     roundabouts: [[3, 3], [8, 4], [3, 7], [7, 8]],
     roundCorners: 0.35,
     overpasses: [{ node: [5, 3], axis: 'x' }, { node: [7, 6], axis: 'z' }, { node: [2, 5], axis: 'z' }],
-    curves: [{ block: [8, 1], corner: 1 }, { block: [1, 1], corner: 0 }, { block: [4, 7], corner: 3 }, { block: [8, 8], corner: 2 }],
+    bends: [
+      { road: 'x', k: 10, seg: 0, amp: 9 },
+      { road: 'x', k: 10, seg: 1, amp: 9 },
+      { road: 'x', k: 10, seg: 2, amp: 9 },
+      { road: 'x', k: 10, seg: 3, amp: 9 },
+      { road: 'x', k: 10, seg: 4, amp: 9 },
+      { road: 'x', k: 10, seg: 5, amp: 9 },
+      { road: 'x', k: 10, seg: 6, amp: 9 },
+      { road: 'x', k: 10, seg: 7, amp: 9 },
+      { road: 'x', k: 10, seg: 8, amp: 9 },
+      { road: 'x', k: 10, seg: 9, amp: 9 },
+      { road: 'z', k: 9, seg: 2, amp: -5 },
+      { road: 'x', k: 1, seg: 8, amp: 5 },
+    ],
+    medians: [{ road: 'z', k: 4, seg: 1 }, { road: 'x', k: 7, seg: 3 }],
     glassColors: [],
     glassShare: 0,
     centreMinHeight: 11,
@@ -291,7 +324,13 @@ export const districts: District[] = [
     roundabouts: [[2, 2], [7, 3], [6, 8], [2, 7]],
     roundCorners: 0.35,
     overpasses: [{ node: [7, 6], axis: 'x' }, { node: [2, 4], axis: 'z' }, { node: [6, 2], axis: 'z' }],
-    curves: [{ block: [0, 5], corner: 0 }, { block: [8, 4], corner: 1 }, { block: [3, 8], corner: 3 }, { block: [6, 7], corner: 2 }],
+    bends: [
+      { road: 'z', k: 8, seg: 5, amp: 5 },
+      { road: 'x', k: 3, seg: 1, amp: -5 },
+      { road: 'x', k: 9, seg: 6, amp: 5 },
+      { road: 'z', k: 1, seg: 6, amp: -5 },
+    ],
+    medians: [{ road: 'z', k: 9, seg: 2 }, { road: 'x', k: 2, seg: 7 }, { road: 'x', k: 8, seg: 1 }, { road: 'z', k: 7, seg: 8 }],
     glassColors: [0x6f9cc2, 0x5a8fa8, 0x86a9c9, 0x4f7f99, 0x8fb5c4],
     glassShare: 0.5,
     centreMinHeight: 34,

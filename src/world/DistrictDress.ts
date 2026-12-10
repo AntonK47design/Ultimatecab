@@ -18,6 +18,8 @@ export interface DressApi {
   piece(w: number, h: number, d: number, x: number, y: number, z: number, color: number, yaw?: number, pitch?: number, roll?: number): void;
   half: number;
   ring: number;
+  /** a spot on a sidewalk that is road now (a bend swings through): no lamp there */
+  isRoad?: (x: number, z: number) => boolean;
 }
 
 const at = (x: number, y: number, z: number) => new THREE.Matrix4().makeTranslation(x, y, z);
@@ -77,6 +79,7 @@ export class DistrictDress {
     for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
       const x = cx + sx * e;
       const z = cz + sz * (e - 5);
+      if (this.a.isRoad?.(x, z)) continue;
       if (t === 'brownstone') {
         S.box(0.5, 0.6, 0.5, x, y + 0.3, z, 0x1f1d24);
         S.box(0.15, 3.6, 0.15, x, y + 2.2, z, 0x1f1d24);
@@ -307,15 +310,17 @@ export class DistrictDress {
     // quay wall face, hazard stripes, bollards along the drivable edge, a railing in front of the boundary
     S.box(W, 1.2, 1, 0, -0.6, edge + 0.5, 0x5f5a55);
     S.box(W, 0.12, 0.6, 0, 0.06, edge - 0.3, 0xd9d4c7);
-    for (let x = -half - 40; x < half + 40; x += 2) S.box(1, 0.03, 0.5, x, 0.02, ring - 0.5, (Math.round(x / 2) & 1) ? 0x222222 : 0xffc21a);
+    // (the promenade itself is built by the city, at sidewalk height, see City.buildPromenade)
+    const y = cfg.sidewalkHeight;
+    for (let x = -half - 40; x < half + 40; x += 2) S.box(1, 0.03, 0.5, x, y + 0.02, edge - 1.6, (Math.round(x / 2) & 1) ? 0x222222 : 0xffc21a);
     for (let x = -half; x <= half; x += 9) {
-      S.add(new THREE.CylinderGeometry(0.32, 0.4, 0.75, 8), 0x2b2f36, at(x, 0.38, ring - 1.4));
-      S.add(new THREE.CylinderGeometry(0.42, 0.42, 0.12, 8), 0x2b2f36, at(x, 0.78, ring - 1.4));
-      this.a.cyl(0.4, 0.42, x, 0.4, ring - 1.4, 'metal');
+      S.add(new THREE.CylinderGeometry(0.32, 0.4, 0.75, 8), 0x2b2f36, at(x, y + 0.38, edge - 2.4));
+      S.add(new THREE.CylinderGeometry(0.42, 0.42, 0.12, 8), 0x2b2f36, at(x, y + 0.78, edge - 2.4));
+      this.a.cyl(0.4, 0.42, x, y + 0.4, edge - 2.4, 'metal');
     }
-    for (let x = -half - 40; x < half + 40; x += 3) S.box(0.08, 1.1, 0.08, x, 0.55, ring + 1, 0xc9c2b6);
-    S.box(half * 2 + 80, 0.08, 0.08, 0, 1.05, ring + 1, 0xc9c2b6);
-    S.box(half * 2 + 80, 0.06, 0.06, 0, 0.6, ring + 1, 0xc9c2b6);
+    for (let x = -half - 40; x < half + 40; x += 3) S.box(0.08, 1.1, 0.08, x, y + 0.55, edge - 0.9, 0xc9c2b6);
+    S.box(half * 2 + 80, 0.08, 0.08, 0, y + 1.05, edge - 0.9, 0xc9c2b6);
+    S.box(half * 2 + 80, 0.06, 0.06, 0, y + 0.6, edge - 0.9, 0xc9c2b6);
 
     // moored container ship
     const sz = edge + 16;
@@ -339,7 +344,7 @@ export class DistrictDress {
       }
     }
     // quay cranes with booms over the ship
-    for (const qx of [-80, 30]) this.quayCrane(qx, edge);
+    for (const qx of [-80, 30]) this.quayCrane(qx, edge + 4); // legs clear of the bays of the street
     // a tug and two sailboats
     S.box(14, 3, 5.5, 70, 0.4, edge + 40, 0xc8453a);
     S.box(14.1, 0.6, 5.6, 70, 1.6, edge + 40, 0x222222);
@@ -435,7 +440,9 @@ export class DistrictDress {
 }
 
 /** Width of the concrete strip between the boundary and the water (harbour). */
-const quay = 2.5;
+/** harbour: depth of the quay beyond the city boundary (room for the bays of the last street and a promenade) */
+export const harborQuay = 12;
+const quay = harborQuay;
 
 // -------------------------------------------------------------- textures
 function hex(c: number, k = 1) {

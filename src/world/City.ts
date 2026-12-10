@@ -13,7 +13,8 @@ import { decorConfig } from '../config/decor';
 import { dname } from '../ui/i18n';
 import { GROUP_STATIC, tagCollider, type ImpactMaterial, type Surface } from './physics';
 import { Props } from './Props';
-import { curveConfig, overpassConfig as OP, overpassProfile, RoadLayout, roundaboutConfig as RB, type Overpass } from './RoadFeatures';
+import { bendConfig, bump, overpassConfig as OP, overpassProfile, RoadLayout, roundaboutConfig as RB, type Overpass, type RoadSeg } from './RoadFeatures';
+import { harborQuay } from './DistrictDress';
 import { districts, type District, type DistrictId } from '../config/districts';
 
 
@@ -55,6 +56,8 @@ export class City {
   /** roundabouts and rounded corners of this district */
   readonly roads: RoadLayout;
   private staticM = new Merger('none', cfg.chunkSize);
+  /** block areas behind a bend's bite where no building may stand (side of the block, limit coordinate) */
+  private keepOut: { x0: number; x1: number; z0: number; z1: number; side: 'n' | 'e' | 's' | 'w'; limit: number }[] = [];
   private buildingM = new Merger('facade', cfg.chunkSize);
   /** shiny curtain-wall towers (Financial District) */
   private glassM = new Merger('facade', cfg.chunkSize);
@@ -89,12 +92,25 @@ export class City {
       piece: (w, h, dd, x, y, z, color, yaw, pitch, roll) => this.piece(w, h, dd, x, y, z, color, yaw, pitch, roll),
       half: this.half,
       ring: this.half + 2,
+      isRoad: (x, z) => this.roads.inRoad(x, z),
     });
     this.decor.extraUpdate = (dt) => this.dress.update(dt);
     const [ti, tj] = decorConfig.timesSquare;
     this.timesSquare = new THREE.Vector3(this.roadCoord(ti), 0, this.roadCoord(tj));
     this.landmarkPos = new THREE.Vector3(this.blockCenter(d.landmarkBlock[0]), 0, this.blockCenter(d.landmarkBlock[1]));
     this.roads = new RoadLayout(d);
+    for (const b of this.roads.bends) {
+      // the block the road swings into: (+lateral) for amp > 0, else (−lateral)
+      const into: [number, number] = b.road === 'x' ? [b.seg, b.amp > 0 ? b.k : b.k - 1] : [b.amp > 0 ? b.k : b.k - 1, b.seg];
+      if (into[0] < 0 || into[1] < 0 || into[0] >= cfg.blocks || into[1] >= cfg.blocks) continue;
+      const bx = this.blockCenter(into[0]);
+      const bz = this.blockCenter(into[1]);
+      const h = cfg.blockSize / 2;
+      const depth = Math.abs(b.amp) + cfg.sidewalkWidth;
+      const side = b.road === 'x' ? (b.amp > 0 ? 'n' : 's') : b.amp > 0 ? 'w' : 'e';
+      const limit = side === 'n' ? bz - h + depth : side === 's' ? bz + h - depth : side === 'w' ? bx - h + depth : bx + h - depth;
+      this.keepOut.push({ x0: bx - h, x1: bx + h, z0: bz - h, z1: bz + h, side, limit });
+    }
     this.build();
     const bc = (b: [number, number]) => new THREE.Vector3(this.blockCenter(b[0]), 0, this.blockCenter(b[1]));
     const R = rules.touristRadius;
@@ -162,6 +178,15 @@ export class City {
   }
 
   private building(x0: number, x1: number, z0: number, z1: number, h: number, color: number) {
+    // set back behind the sidewalk where a bend bites into the block
+    for (const k of this.keepOut) {
+      if (x1 <= k.x0 || x0 >= k.x1 || z1 <= k.z0 || z0 >= k.z1) continue;
+      if (k.side === 'n') z0 = Math.max(z0, k.limit);
+      else if (k.side === 's') z1 = Math.min(z1, k.limit);
+      else if (k.side === 'w') x0 = Math.max(x0, k.limit);
+      else x1 = Math.min(x1, k.limit);
+    }
+    if (x1 - x0 < 3 || z1 - z0 < 3) return;
     const w = x1 - x0;
     const d = z1 - z0;
     const cx = (x0 + x1) / 2;
@@ -236,8 +261,8 @@ export class City {
         const a = this.roadCoord(i) + cfg.roadWidth / 2 + 4;
         const b = this.roadCoord(i + 1) - cfg.roadWidth / 2 - 4;
         for (let t = a; t < b; t += 6) {
-          this.staticM.box(0.2, 0.02, 3, c, 0.01, t + 1.5, palette.line);
-          this.staticM.box(3, 0.02, 0.2, t + 1.5, 0.01, c, palette.line);
+          this.dash('z', k, i, c, t + 1.5);
+          this.dash('x', k, i, c, t + 1.5);
         }
       }
       // crosswalk stripes on every approach to the intersections
@@ -252,6 +277,10 @@ export class City {
         }
       }
     }
+
+    // medians, and the harbour promenade along the quay
+    for (const m of this.roads.medians) this.buildMedian(m);
+    if (this.district.theme === 'harbor') this.buildPromenade();
 
     // blocks
     for (let i = 0; i < n; i++) {
@@ -269,7 +298,9 @@ export class City {
         if (isSite || isYard) this.constructionSpots.push(new THREE.Vector3(cx, 0, cz));
         // sidewalk slab = curb (rounded corners at some crossings)
         const corners = this.roads.blockCorners(i, j);
-        if (corners.some((r) => r > 0)) this.roundedSlab(cx, cz, corners, slabColor, surface);
+        const bent = this.roads.blockBent(i, j);
+        if (bent) this.bentSlab(i, j, cx, cz, slabColor, surface);
+        else if (corners.some((r) => r > 0)) this.roundedSlab(cx, cz, corners, slabColor, surface);
         else this.staticM.box(B, sh, B, cx, sh / 2, cz, slabColor);
         if (isPark) {
           // paved rim around the park
@@ -277,14 +308,13 @@ export class City {
             this.staticM.box(w, 0.02, d, cx + ox, sh + 0.01, cz + oz, 0xb9b2aa);
           }
         }
-        if (!corners.some((r) => r > 0)) this.boxCollider(B, sh, B, cx, sh / 2, cz, 'concrete', surface);
+        if (!bent && !corners.some((r) => r > 0)) this.boxCollider(B, sh, B, cx, sh / 2, cz, 'concrete', surface);
 
         if (isPark) this.buildPark(cx, cz);
         else if (isPlaza) this.buildPlaza(cx, cz);
         else if (isSite) this.buildSite(cx, cz);
         else if (isYard) this.buildYard(cx, cz);
         else if (i === D.landmarkBlock[0] && j === D.landmarkBlock[1]) this.buildLandmark(cx, cz);
-        else if (this.roads.curveAt(i, j) >= 0) this.buildCurveBlock(cx, cz, this.roads.curveAt(i, j));
         else this.buildLot(cx, cz);
 
         this.addSpawnPoints(i, j, cx, cz);
@@ -295,6 +325,14 @@ export class City {
 
     for (const [i, j] of this.roads.roundabouts) this.buildRoundabout(this.roadCoord(i), this.roadCoord(j));
     for (const o of this.roads.overpasses) this.buildOverpass(o);
+    // passengers wait at the curb where it moved with a bend
+    for (const sp of this.spawnPoints) {
+      const [i, j] = sp.block;
+      const side = sp.out.x > 0.5 ? 'e' : sp.out.x < -0.5 ? 'w' : sp.out.z > 0.5 ? 's' : 'n';
+      const f = side === 'n' || side === 's' ? (sp.pos.x - (this.blockCenter(i) - B / 2)) / B : (sp.pos.z - (this.blockCenter(j) - B / 2)) / B;
+      const e = this.roads.edgeOffset(i, j, side, f);
+      sp.pos.addScaledVector(sp.out, e);
+    }
     // no passengers on the sidewalks along a ramp: the taxi cannot reach the curb there
     for (let k = this.spawnPoints.length - 1; k >= 0; k--) {
       const sp = this.spawnPoints[k].pos;
@@ -311,8 +349,9 @@ export class City {
           for (const side of [-1, 1]) {
             const off = side * (cfg.roadWidth / 2 - 1.15);
             const pc = this.district.parkedCarChance;
-            if (this.rand() < pc && k !== this.district.elevatedAvenue && !this.roads.onOverpass(c + off, t)) this.cars.add(c + off, t, side > 0 ? Math.PI : 0, this.rand());
-            if (this.rand() < pc && !this.roads.onOverpass(t, c + off)) this.cars.add(t, c + off, side > 0 ? Math.PI / 2 : -Math.PI / 2, this.rand());
+            const free = (road: 'x' | 'z') => !this.roads.bendOn(road, k, i) && !this.roads.hasMedian(road, k, i);
+            if (this.rand() < pc && k !== this.district.elevatedAvenue && !this.roads.onOverpass(c + off, t) && free('z')) this.cars.add(c + off, t, side > 0 ? Math.PI : 0, this.rand());
+            if (this.rand() < pc && !this.roads.onOverpass(t, c + off) && free('x')) this.cars.add(t, c + off, side > 0 ? Math.PI / 2 : -Math.PI / 2, this.rand());
           }
         }
       }
@@ -329,7 +368,8 @@ export class City {
         this.buildingM.box(ww, h, dd, x, h / 2, z, this.pickBuildingColor());
       }
     }
-    for (const [w, d, x, z] of [[G, 2, 0, -ring - 1], [G, 2, 0, ring + 1], [2, G, -ring - 1, 0], [2, G, ring + 1, 0]]) {
+    const south = this.district.theme === 'harbor' ? ring + harborQuay - 0.9 : ring; // the harbour's quay is wider
+    for (const [w, d, x, z] of [[G, 2, 0, -ring - 1], [G, 2, 0, south + 1], [2, G, -ring - 1, 0], [2, G, ring + 1, 0]]) {
       this.boxCollider(w, 30, d, x, 15, z, 'concrete');
     }
 
@@ -475,6 +515,145 @@ export class City {
     tagCollider(col, { material, surface });
   }
 
+  /** One centre-line dash at (c, t) on road `road` k, section seg: follows a bend, none over a median. */
+  private dash(road: 'x' | 'z', k: number, seg: number, c: number, t: number) {
+    if (this.roads.hasMedian(road, k, seg)) return;
+    const b = this.roads.bendOn(road, k, seg);
+    let off = 0;
+    let yaw = 0;
+    if (b) {
+      const tt = RoadLayout.local(b, road === 'x' ? t : c, road === 'x' ? c : t).t;
+      off = b.amp * bump(tt);
+      const slope = (b.amp * Math.PI * Math.sin(2 * Math.PI * tt)) / cfg.blockSize;
+      yaw = road === 'x' ? -Math.atan(slope) : Math.atan(slope);
+    }
+    if (road === 'z') this.staticM.box(0.2, 0.02, 3, c + off, 0.01, t, palette.line, yaw);
+    else this.staticM.box(3, 0.02, 0.2, t, 0.01, c + off, palette.line, yaw);
+  }
+
+  /** Points (x, z) along a road section at lateral offset lat(t), t = 0..1 between the crossings' edges. */
+  private sectionPoint(sg: RoadSeg, t: number, lat: number) {
+    const a = this.roadCoord(sg.seg) + cfg.roadWidth / 2 + t * cfg.blockSize;
+    const c = this.roadCoord(sg.k) + lat;
+    return sg.road === 'x' ? new THREE.Vector3(a, 0, c) : new THREE.Vector3(c, 0, a);
+  }
+
+  /**
+   * Block slab whose curbs follow the bends next to it: a core, plus slices out to each moved curb
+   * (bitten in where the road swings into the block, grown out where it swings away).
+   */
+  private bentSlab(i: number, j: number, cx: number, cz: number, color: number, surface: Surface) {
+    const h = cfg.blockSize / 2;
+    const sh = cfg.sidewalkHeight;
+    const sides = ['n', 'e', 's', 'w'] as const;
+    const steps = 18;
+    const bite: Record<string, number> = {};
+    for (const sd of sides) {
+      let m = 0;
+      for (let k = 0; k <= steps; k++) m = Math.min(m, this.roads.edgeOffset(i, j, sd, k / steps));
+      bite[sd] = -m + 0.5; // the core stops this far inside the curb line
+    }
+    const core = [
+      [cx - h + bite.w, cz - h + bite.n],
+      [cx + h - bite.e, cz - h + bite.n],
+      [cx - h + bite.w, cz + h - bite.s],
+      [cx + h - bite.e, cz + h - bite.s],
+    ];
+    this.hull([...core.map(([x, z]) => new THREE.Vector3(x, 0, z)), ...core.map(([x, z]) => new THREE.Vector3(x, sh, z))], color, surface);
+    for (const sd of sides) {
+      // slice from the core's edge out to the curb line, which sits at offset e(f) outside the block edge
+      const pt = (f: number, out: number) => {
+        const u = -h + f * 2 * h;
+        if (sd === 'n') return new THREE.Vector3(cx + u, 0, cz - h - out);
+        if (sd === 's') return new THREE.Vector3(cx + u, 0, cz + h + out);
+        if (sd === 'w') return new THREE.Vector3(cx - h - out, 0, cz + u);
+        return new THREE.Vector3(cx + h + out, 0, cz + u);
+      };
+      for (let k = 0; k < steps; k++) {
+        const f0 = k / steps;
+        const f1 = (k + 1) / steps;
+        const ps = [pt(f0, this.roads.edgeOffset(i, j, sd, f0)), pt(f1, this.roads.edgeOffset(i, j, sd, f1)), pt(f0, -bite[sd] - 0.2), pt(f1, -bite[sd] - 0.2)];
+        this.hull([...ps, ...ps.map((p) => p.clone().setY(sh))], color, surface);
+      }
+    }
+  }
+
+  /**
+   * Median: a long island with a curb, grass and trees in the middle of a road section;
+   * the lanes swing out round it (see Traffic).
+   */
+  private buildMedian(sg: RoadSeg) {
+    const sh = cfg.sidewalkHeight;
+    const steps = 18;
+    const w = (t: number) => bendConfig.medianSwing * bump(t) - bendConfig.medianGap;
+    let t0 = 0;
+    while (w(t0) < 0.35) t0 += 0.005;
+    const top = this.district.theme === 'harbor' ? 0x9a948c : palette.grass;
+    for (let k = 0; k < steps; k++) {
+      const a = t0 + ((1 - 2 * t0) * k) / steps;
+      const b = t0 + ((1 - 2 * t0) * (k + 1)) / steps;
+      const ps = [this.sectionPoint(sg, a, -w(a)), this.sectionPoint(sg, a, w(a)), this.sectionPoint(sg, b, -w(b)), this.sectionPoint(sg, b, w(b))];
+      this.hull([...ps, ...ps.map((p) => p.clone().setY(sh + 0.05))], 0xd9d4c7, 'grass');
+      const g = [this.sectionPoint(sg, a, -w(a) + 0.3), this.sectionPoint(sg, a, w(a) - 0.3), this.sectionPoint(sg, b, -w(b) + 0.3), this.sectionPoint(sg, b, w(b) - 0.3)];
+      this.staticM.add(new ConvexGeometry([...g.map((p) => p.clone().setY(sh + 0.05)), ...g.map((p) => p.clone().setY(sh + 0.08))]), top);
+    }
+    // trees (or bollards with lamps on the harbour) along the middle
+    const y = sh + 0.05;
+    for (const t of [0.3, 0.5, 0.7]) {
+      const p = this.sectionPoint(sg, t, 0);
+      if (this.district.theme === 'harbor') {
+        this.staticM.add(new THREE.CylinderGeometry(0.1, 0.13, 6, 6), 0x5c646b, new THREE.Matrix4().makeTranslation(p.x, y + 3, p.z));
+        this.glowM.box(0.6, 0.12, 0.6, p.x, y + 6, p.z, 0xffa53d);
+        const c = this.world.createCollider(RAPIER.ColliderDesc.cylinder(3, 0.15).setCollisionGroups(GROUP_STATIC), this.staticBody(p.x, y + 3, p.z));
+        tagCollider(c, { material: 'metal' });
+      } else {
+        this.staticM.add(new THREE.CylinderGeometry(0.18, 0.24, 2.6, 5), 0x6e5038, new THREE.Matrix4().makeTranslation(p.x, y + 1.3, p.z));
+        const leaves = this.district.treeColors;
+        this.staticM.add(new THREE.IcosahedronGeometry(1.8, 0), leaves[Math.round(t * 10) % leaves.length], new THREE.Matrix4().makeTranslation(p.x, y + 3.6, p.z));
+        const c = this.world.createCollider(RAPIER.ColliderDesc.cylinder(1.3, 0.26).setCollisionGroups(GROUP_STATIC), this.staticBody(p.x, y + 1.3, p.z));
+        tagCollider(c, { material: 'wood' });
+      }
+    }
+    // keep-right arrows at both ends: a small white chevron on the nose of the island
+    for (const t of [t0 - 0.03, 1 - t0 + 0.03]) {
+      const p = this.sectionPoint(sg, t, 0);
+      this.staticM.box(0.9, 0.02, 0.9, p.x, 0.013, p.z, palette.line, Math.PI / 4);
+    }
+  }
+
+  /**
+   * Harbour: the quay south of the last street is wider; a promenade runs from the street's curb
+   * (which swings out into bays, see the district's bends) to the quay railing.
+   */
+  private buildPromenade() {
+    const sh = cfg.sidewalkHeight;
+    const z0 = this.roadCoord(cfg.blocks) + cfg.roadWidth / 2; // straight curb line
+    const zq = this.half + 2 + harborQuay - 0.9; // railing
+    const x0 = -this.half - 2;
+    const x1 = this.half + 2;
+    const curb = (x: number) => {
+      for (const b of this.roads.bends) {
+        if (b.road !== 'x' || b.k !== cfg.blocks) continue;
+        const t = RoadLayout.local(b, x, 0).t;
+        if (t > 0 && t < 1) return z0 + b.amp * bump(t);
+      }
+      return z0;
+    };
+    const step = 2;
+    for (let x = x0; x < x1 - 0.01; x += step) {
+      const xb = Math.min(x1, x + step);
+      const ps = [new THREE.Vector3(x, 0, curb(x)), new THREE.Vector3(xb, 0, curb(xb)), new THREE.Vector3(x, 0, zq + 0.9), new THREE.Vector3(xb, 0, zq + 0.9)];
+      this.hull([...ps, ...ps.map((p) => p.clone().setY(sh))], 0xb9b2aa, 'cobble');
+    }
+    // benches and lamps on the promenade, a little back from the curb
+    for (let x = x0 + 8; x < x1 - 8; x += 18) {
+      const z = Math.max(curb(x) + 2.5, zq - 4);
+      if (z > zq - 2) continue;
+      this.staticM.box(1.8, 0.1, 0.5, x, sh + 0.45, z, 0x8a6a4a);
+      this.staticM.box(1.8, 0.5, 0.1, x, sh + 0.75, z + 0.25, 0x8a6a4a);
+    }
+  }
+
   /**
    * Overpass: the road along the axis climbs from both neighbouring crossings onto a deck over the
    * crossing, with parapets; the cross road runs underneath between the two abutments. Styled per district.
@@ -559,68 +738,6 @@ export class City {
       const p = w(a, 0, H - T - 0.05);
       this.glowM.box(ax ? 0.3 : 6, 0.08, ax ? 6 : 0.3, p.x, p.y, p.z, 0xfff1c9);
     }
-  }
-
-  /**
-   * Block with a curve road: a quarter circle round one corner joins the two side streets halfway
-   * along; an L of buildings outside the curve and a small green inside it. The road sits on the
-   * sidewalk slab (the curb is a small bump), with its own asphalt surface for the tyres.
-   */
-  private buildCurveBlock(cx: number, cz: number, corner: number) {
-    const h = cfg.blockSize / 2;
-    const y = cfg.sidewalkHeight;
-    const [sx, sz] = RoadLayout.cornerSign(corner);
-    const C = new THREE.Vector3(cx + sx * h, 0, cz + sz * h);
-    const R = curveConfig.radius;
-    const hw = curveConfig.width / 2;
-    // canonical frame: the corner at (−h, −h); world = (cx − sx·a, cz − sz·b)
-    const wx = (a: number) => cx - sx * a;
-    const wz = (b: number) => cz - sz * b;
-    // angle of the arc as seen from the corner: from +a (along the side facing z) to +b
-    const segs = 14;
-    const point = (r: number, f: number) => {
-      const th = (f * Math.PI) / 2;
-      return new THREE.Vector3(C.x - sx * r * Math.cos(th), 0, C.z - sz * r * Math.sin(th));
-    };
-    for (let k = 0; k < segs; k++) {
-      const f0 = k / segs;
-      const f1 = (k + 1) / segs;
-      const pts = [point(R - hw, f0), point(R + hw, f0), point(R - hw, f1), point(R + hw, f1)];
-      // asphalt plate, slightly above the slab (its own collider, so the tyres feel the road)
-      this.hull([...pts.map((p) => p.clone().setY(y)), ...pts.map((p) => p.clone().setY(y + 0.03))], this.district.roadColor, this.district.road);
-      // curb lines and a dashed centre line
-      for (const r of [R - hw + 0.15, R + hw - 0.15]) {
-        const a = point(r, f0);
-        const b = point(r, f1);
-        this.staticM.box(0.12, 0.02, a.distanceTo(b) + 0.05, (a.x + b.x) / 2, y + 0.04, (a.z + b.z) / 2, palette.line, Math.atan2(b.x - a.x, b.z - a.z));
-      }
-      if (k % 2 === 0) {
-        const a = point(R, f0 + 0.15 / segs);
-        const b = point(R, f1 - 0.15 / segs);
-        this.staticM.box(0.18, 0.02, a.distanceTo(b), (a.x + b.x) / 2, y + 0.04, (a.z + b.z) / 2, palette.line, Math.atan2(b.x - a.x, b.z - a.z));
-      }
-    }
-    // the green inside the curve: grass, a tree and a bench
-    const inner = R - hw - 0.8;
-    const sector = [C.clone()];
-    for (let k = 0; k <= 8; k++) sector.push(point(inner, k / 8));
-    this.staticM.add(new ConvexGeometry([...sector.map((p) => p.clone().setY(y)), ...sector.map((p) => p.clone().setY(y + 0.04))]), palette.grass);
-    const tx = C.x - sx * 4.5;
-    const tz = C.z - sz * 4.5;
-    this.staticM.add(new THREE.CylinderGeometry(0.2, 0.28, 3, 5), 0x6e5038, new THREE.Matrix4().makeTranslation(tx, y + 1.5, tz));
-    this.staticM.add(new THREE.IcosahedronGeometry(2.2, 0), this.district.treeColors[0], new THREE.Matrix4().makeTranslation(tx, y + 4.2, tz));
-    const tc = this.world.createCollider(RAPIER.ColliderDesc.cylinder(1.5, 0.3).setCollisionGroups(GROUP_STATIC), this.staticBody(tx, y + 1.5, tz));
-    tagCollider(tc, { material: 'wood' });
-    // buildings in an L outside the curve (canonical frame)
-    const e = h - cfg.sidewalkWidth;
-    this.lot = { cx, cz, ts: false };
-    const span = (a0: number, a1: number, b0: number, b1: number) => {
-      const H = this.district.minHeight + this.rand() * (this.district.maxHeight - this.district.minHeight) * 0.7;
-      this.building(Math.min(wx(a0), wx(a1)), Math.max(wx(a0), wx(a1)), Math.min(wz(b0), wz(b1)), Math.max(wz(b0), wz(b1)), H, this.pickBuildingColor());
-    };
-    span(6.2, e, -e, 0);
-    span(6.2, e, 0.4, e);
-    span(-e, 5.8, 6.2, e);
   }
 
   private buildLot(cx: number, cz: number) {
@@ -975,7 +1092,7 @@ export class City {
         const s = 0.85 + this.rand() * 0.35;
         const leaves = this.district.treeColors;
         const leaf = leaves[Math.floor(this.rand() * leaves.length)];
-        if (this.roads.inCurve(x, z)) continue; // keep the mouth of a curve road clear
+        if (this.roads.inRoad(x, z)) continue; // the road swings through here
         this.staticM.add(new THREE.CylinderGeometry(0.16 * s, 0.22 * s, 2.6 * s, 5), 0x6e5038, new THREE.Matrix4().makeTranslation(x, y + 1.3 * s, z));
         this.staticM.add(new THREE.IcosahedronGeometry(1.7 * s, 0), leaf, new THREE.Matrix4().makeTranslation(x, y + 3.6 * s, z));
         const col = this.world.createCollider(RAPIER.ColliderDesc.cylinder(1.3 * s, 0.25).setCollisionGroups(GROUP_STATIC), this.staticBody(x, y + 1.3 * s, z));
@@ -1207,11 +1324,11 @@ export class City {
     const y = cfg.sidewalkHeight;
     if (this.rand() < 0.5) {
       const hz = cz + (this.rand() - 0.5) * 20;
-      if (!this.roads.inCurve(cx + edge, hz)) this.props.hydrant(cx + edge, hz, y);
+      if (!this.roads.inRoad(cx + edge, hz)) this.props.hydrant(cx + edge, hz, y);
     }
     if (!isPark && this.rand() < 0.4) {
       const tx = cx - (this.rand() - 0.5) * 20;
-      if (!this.roads.inCurve(tx, cz - edge)) this.props.trashCan(tx, cz - edge, y);
+      if (!this.roads.inRoad(tx, cz - edge)) this.props.trashCan(tx, cz - edge, y);
     }
     this.dress.lamps(cx, cz);
   }

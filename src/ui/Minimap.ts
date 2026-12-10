@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { cityConfig as cfg } from '../config/city';
 import { minimapConfig as M } from '../config/minimap';
 import type { City } from '../world/City';
-import { curveConfig, overpassConfig, RoadLayout, roundaboutConfig } from '../world/RoadFeatures';
+import { harborQuay } from '../world/DistrictDress';
+import { bendConfig, bump, overpassConfig, roundaboutConfig, type RoadSeg } from '../world/RoadFeatures';
 
 type Marker = { pos: THREE.Vector3; kind: 'passenger' | 'destination' };
 
@@ -59,7 +60,7 @@ export class Minimap {
     if (city.district.theme === 'harbor') {
       // the harbour opens to the water past the southern quay
       g.fillStyle = COLORS.water;
-      g.fillRect(0, px(city.half + 4.5), size, size);
+      g.fillRect(0, px(city.half + 2 + harborQuay), size, size);
     }
     // roads: the whole grid area, blocks are painted on top
     g.fillStyle = COLORS.road;
@@ -84,25 +85,37 @@ export class Minimap {
         g.fill();
       }
     }
-    // curve roads through blocks
-    g.strokeStyle = COLORS.road;
-    g.lineWidth = curveConfig.width * S;
-    for (let i = 0; i < cfg.blocks; i++) {
-      for (let j = 0; j < cfg.blocks; j++) {
-        const c = city.roads.curveAt(i, j);
-        if (c < 0) continue;
-        const [sx, sz] = RoadLayout.cornerSign(c);
-        const cx = city.blockCenter(i);
-        const cz = city.blockCenter(j);
-        g.save();
-        g.beginPath();
-        g.rect(px(cx - B / 2), px(cz - B / 2), B * S, B * S);
-        g.clip();
-        g.beginPath();
-        g.arc(px(cx + (sx * B) / 2), px(cz + (sz * B) / 2), curveConfig.radius * S, 0, Math.PI * 2);
-        g.stroke();
-        g.restore();
+    // bends: blocks grow / give way, the road swings; medians: an island in the middle
+    const sectionPts = (sg: RoadSeg, lat: (t: number) => number, n = 18) => {
+      const out: [number, number][] = [];
+      for (let k = 0; k <= n; k++) {
+        const t = k / n;
+        const a = city.roadCoord(sg.seg) + cfg.roadWidth / 2 + t * B;
+        const c = city.roadCoord(sg.k) + lat(t);
+        out.push(sg.road === 'x' ? [a, c] : [c, a]);
       }
+      return out;
+    };
+    for (const b of city.roads.bends) {
+      g.fillStyle = COLORS.block;
+      g.beginPath();
+      // the whole swung strip in block colour first (covers the bulge), then the road over it
+      for (const [x, z] of sectionPts(b, (t) => -cfg.roadWidth / 2 - 1 + Math.min(0, b.amp) * bump(t))) g.lineTo(px(x), px(z));
+      for (const [x, z] of sectionPts(b, (t) => cfg.roadWidth / 2 + 1 + Math.max(0, b.amp) * bump(t)).reverse()) g.lineTo(px(x), px(z));
+      g.fill();
+      g.fillStyle = COLORS.road;
+      g.beginPath();
+      for (const [x, z] of sectionPts(b, (t) => -cfg.roadWidth / 2 + b.amp * bump(t))) g.lineTo(px(x), px(z));
+      for (const [x, z] of sectionPts(b, (t) => cfg.roadWidth / 2 + b.amp * bump(t)).reverse()) g.lineTo(px(x), px(z));
+      g.fill();
+    }
+    for (const m of city.roads.medians) {
+      const w = (t: number) => Math.max(0, bendConfig.medianSwing * bump(t) - bendConfig.medianGap);
+      g.fillStyle = COLORS.park;
+      g.beginPath();
+      for (const [x, z] of sectionPts(m, (t) => -w(t))) g.lineTo(px(x), px(z));
+      for (const [x, z] of sectionPts(m, (t) => w(t)).reverse()) g.lineTo(px(x), px(z));
+      g.fill();
     }
     // overpasses: the raised road drawn over the crossing, edged dark
     for (const o of city.roads.overpasses) {

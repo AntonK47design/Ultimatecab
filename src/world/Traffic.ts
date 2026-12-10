@@ -4,7 +4,7 @@ import { cityConfig, cityPitch as P } from '../config/city';
 import { trafficConfig as cfg } from '../config/traffic';
 import type { Car } from './ParkedCars';
 import { GROUP_PROP, tagCollider } from './physics';
-import { roundaboutConfig, type RoadLayout } from './RoadFeatures';
+import { bendConfig, bump, roundaboutConfig, type RoadLayout } from './RoadFeatures';
 import { pickVehicle, VEHICLES, VehicleMeshes, type VehicleModel } from './vehicleModels';
 /** Grid directions in (x, z). */
 const DIRS: [number, number][] = [
@@ -143,6 +143,32 @@ export class Traffic {
     pc.len = P - 2 * M;
     pc.turn = false;
     pc.pts = null;
+    // a bend swings the whole road sideways, a median swings each lane out to its right
+    const road = d[0] !== 0 ? 'x' : 'z';
+    const k = road === 'x' ? j : i;
+    const seg = road === 'x' ? Math.min(i, i + d[0]) : Math.min(j, j + d[1]);
+    const bend = this.roads?.bendOn(road, k, seg);
+    const median = this.roads?.hasMedian(road, k, seg);
+    if (!bend && !median) return;
+    const ru = right(car.dir, v2());
+    const pts: THREE.Vector2[] = [];
+    const n = 24;
+    for (let q = 0; q <= n; q++) {
+      const f = q / n;
+      const t = d[0] + d[1] > 0 ? f : 1 - f; // section t runs with +x / +z
+      const p = new THREE.Vector2().lerpVectors(pc.p0, pc.p1, f);
+      if (bend) {
+        const o = bend.amp * bump(t);
+        if (road === 'x') p.y += o;
+        else p.x += o;
+      }
+      if (median) p.addScaledVector(ru, bendConfig.medianSwing * bump(t));
+      pts.push(p);
+    }
+    pc.pts = pts;
+    pc.cum = [0];
+    for (let q = 1; q < pts.length; q++) pc.cum.push(pc.cum[q - 1] + pts[q].distanceTo(pts[q - 1]));
+    pc.len = pc.cum[pc.cum.length - 1];
   }
 
   /** Turn (or go straight) through the intersection at the end of the current road. */
