@@ -5,6 +5,7 @@ import { rules } from '../config/rules';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import { cityConfig as cfg, cityPitch as P } from '../config/city';
 import { palette } from '../config/palette';
+import { facadeMaterial } from './facadeTex';
 import { Merger, rng } from './Merger';
 import { ParkedCars } from './ParkedCars';
 import { CityDecor } from './CityDecor';
@@ -188,10 +189,10 @@ export class City {
     // facades on the block perimeter face a street: dress them up
     const edge = cfg.blockSize / 2 - cfg.sidewalkWidth - 0.05;
     const ts = this.lot.ts ? { x: this.timesSquare.x, z: this.timesSquare.z } : null;
-    if (x1 >= this.lot.cx + edge) this.decor.facade({ n: [1, 0], c: x1, t0: z0, t1: z1, y0, h, glass }, ts);
-    if (x0 <= this.lot.cx - edge) this.decor.facade({ n: [-1, 0], c: x0, t0: z0, t1: z1, y0, h, glass }, ts);
-    if (z1 >= this.lot.cz + edge) this.decor.facade({ n: [0, 1], c: z1, t0: x0, t1: x1, y0, h, glass }, ts);
-    if (z0 <= this.lot.cz - edge) this.decor.facade({ n: [0, -1], c: z0, t0: x0, t1: x1, y0, h, glass }, ts);
+    if (x1 >= this.lot.cx + edge) this.decor.facade({ n: [1, 0], c: x1, t0: z0, t1: z1, y0, h, glass, color }, ts);
+    if (x0 <= this.lot.cx - edge) this.decor.facade({ n: [-1, 0], c: x0, t0: z0, t1: z1, y0, h, glass, color }, ts);
+    if (z1 >= this.lot.cz + edge) this.decor.facade({ n: [0, 1], c: z1, t0: x0, t1: x1, y0, h, glass, color }, ts);
+    if (z0 <= this.lot.cz - edge) this.decor.facade({ n: [0, -1], c: z0, t0: x0, t1: x1, y0, h, glass, color }, ts);
   }
 
   private pickBuildingColor() {
@@ -331,9 +332,7 @@ export class City {
     // build meshes (one per render chunk and material)
     this.decor.build(this.scene); // before the static layer: decor adds its metal parts to it
     this.scene.add(this.staticM.buildChunks(flat));
-    const facade = new THREE.MeshLambertMaterial({ vertexColors: true, map: windowTexture() });
-    addGroundShade(facade);
-    this.scene.add(this.buildingM.buildChunks(facade));
+    this.scene.add(this.buildingM.buildChunks(facadeMaterial()));
     const glass = new THREE.MeshPhongMaterial({ vertexColors: true, map: glassTexture(), specular: 0x8899aa, shininess: 70 });
     addGroundShade(glass);
     this.scene.add(this.glassM.buildChunks(glass));
@@ -925,27 +924,6 @@ export class City {
     if (!isPark && this.rand() < 0.4) this.props.trashCan(cx - (this.rand() - 0.5) * 20, cz - edge, y);
     this.dress.lamps(cx, cz);
   }
-}
-
-/** One window cell (3.2 m × 3.6 m): plain wall margin, window pane with a light/dark split. */
-function windowTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#ffffff';
-  g.fillRect(0, 0, 64, 64);
-  g.fillStyle = '#5d6577';
-  g.fillRect(12, 14, 40, 36);
-  g.fillStyle = '#8f9bb0';
-  g.fillRect(12, 14, 40, 12);
-  g.fillStyle = '#e9e4dc';
-  g.fillRect(10, 50, 44, 4);
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.magFilter = THREE.NearestFilter;
-  tex.anisotropy = 4;
-  return tex;
 }
 
 /** Curtain wall cell (3.2 m × 3.6 m): bluish glass with a sky reflection, thin mullions, a spandrel band. */

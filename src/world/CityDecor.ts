@@ -17,6 +17,8 @@ export interface Face {
   y0: number;
   h: number;
   glass: boolean;
+  /** wall colour (for trim in a lighter shade of it) */
+  color?: number;
 }
 
 export type ColliderFn = (w: number, h: number, d: number, x: number, y: number, z: number, rotY: number) => void;
@@ -157,7 +159,9 @@ export class CityDecor {
     let screens = false;
     if (centre) screens = th === 'midtown' ? this.billboards(f, centre) : this.centreScreens(f, centre);
     let usedGround = screens && (th === 'midtown' || th === 'brownstone');
-    if (th === 'brownstone' && !f.glass && f.h <= 24) {
+    const rows = th === 'brownstone' && !f.glass && f.h <= 24;
+    if (!f.glass && !rows && !(screens && th === 'midtown')) this.trim(f);
+    if (rows) {
       const shops = !!centre || this.rand() < 0.45;
       this.rowhouses(f, !shops && !usedGround);
       if (!shops) usedGround = true;
@@ -174,6 +178,23 @@ export class CityDecor {
     if (!usedGround && this.rand() < cfg.shopSignChance) this.shopSign(f);
     if (!(screens && th === 'midtown') && f.h > 11 && this.rand() < (centre && th === 'midtown' ? 0.8 : cfg.bladeSignChance)) this.bladeSign(f);
     if (!f.glass && f.h >= 14 && len > 8 && this.rand() < cfg.fireEscapeChance) this.fireEscape(f);
+  }
+
+  /**
+   * Stone trim with real depth (catches the sun and throws shadow lines): a cornice over the
+   * shop fronts, a thin band at every floor and pilasters at both corners.
+   */
+  private trim(f: Face) {
+    const len = f.t1 - f.t0;
+    const mid = (f.t0 + f.t1) / 2;
+    const top = f.y0 + f.h;
+    const base = new THREE.Color(f.color ?? 0xd8d0c4);
+    const light = base.clone().lerp(new THREE.Color(0xffffff), 0.4).getHex();
+    const shade = base.clone().multiplyScalar(0.82).getHex();
+    // window rows are at multiples of 3.6 m (world y), so the bands sit just under each sill
+    if (top > 4.4) this.box(f, len + 0.3, 0.3, 0.5, mid, 3.5, 0.25, shade);
+    for (let y = 7.2; y < top - 1.2; y += 3.6) this.box(f, len, 0.14, 0.16, mid, y, 0.08, light);
+    for (const t of [f.t0 + 0.3, f.t1 - 0.3]) this.box(f, 0.6, f.h, 0.22, t, f.y0 + f.h / 2, 0.11, light);
   }
 
   /** Rotated-box helper with an extra yaw (e.g. to slant a part outwards with `tilt`). */
