@@ -94,7 +94,8 @@ export class Minimap {
     if (!css || !this.base) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const W = Math.round(css * dpr);
-    if (this.canvas.width !== W) this.canvas.width = this.canvas.height = W;
+    // check both: a fresh canvas is 300 × 150, so a 300 px wide map would keep the 150 px height
+    if (this.canvas.width !== W || this.canvas.height !== W) this.canvas.width = this.canvas.height = W;
     const g = this.ctx;
     const R = W / 2;
     const k = R / M.radius; // px per metre on screen
