@@ -454,7 +454,8 @@ export class City {
       return [[a + 0.05, b + 0.05], [a + cu - 0.05, b + 0.05], [a + cu - 0.05, b + cv - 0.05], [a + 0.05, b + cv - 0.05]].every(([x, y]) => pointInPoly(local, x, y));
     };
     const centre = Math.max(0, 1 - c.length() / (this.half * 0.95));
-    const H = () => D.minHeight + Math.pow(this.rand(), 1.4) * (D.maxHeight - D.minHeight) + centre * centre * D.centreBoost * (0.4 + this.rand() * 0.6);
+    const ts = D.timesSquare && Math.abs(c.x - this.timesSquare.x) < P && Math.abs(c.y - this.timesSquare.z) < P;
+    const H = () => Math.max(ts ? D.centreMinHeight : 0, D.minHeight + Math.pow(this.rand(), 1.4) * (D.maxHeight - D.minHeight) + centre * centre * D.centreBoost * (0.4 + this.rand() * 0.6));
     const gap = 0.2;
     for (let iv = 0; iv < nv; iv++) {
       let iu = 0;
@@ -471,24 +472,52 @@ export class City {
         const va = v0 + iv * cv + gap;
         const vb = v0 + (iv + 1) * cv - gap;
         const m = toWorld((ua + ub) / 2, (va + vb) / 2);
-        this.orientedBuilding(m.x, m.y, ub - ua, vb - va, -ang, H(), this.pickBuildingColor());
+        this.orientedBuilding(m.x, m.y, ub - ua, vb - va, -ang, H(), this.pickBuildingColor(), foot, ts);
         iu += run;
       }
     }
   }
 
-  /** A building turned by rotY (no facade dressing: that is laid out along the grid axes). */
-  private orientedBuilding(cx: number, cz: number, w: number, d: number, rotY: number, h: number, color: number) {
+  /**
+   * A building turned by rotY, dressed like a grid building; `foot` is the lot outline, a wall whose
+   * outside lies beyond it faces a street and gets the facade dressing.
+   */
+  private orientedBuilding(cx: number, cz: number, w: number, d: number, rotY: number, h: number, color: number, foot: THREE.Vector2[], ts: boolean) {
     const y0 = cfg.sidewalkHeight;
     const glass = color === palette.glass || this.district.glassColors.includes(color);
     const body = glass && this.district.glassColors.length ? this.glassM : this.buildingM;
+    const c = Math.cos(rotY);
+    const sn = Math.sin(rotY);
+    const world = (x: number, z: number) => [cx + x * c + z * sn, cz - x * sn + z * c] as const;
     body.box(w, h, d, cx, y0 + h / 2, cz, color, rotY);
     const roof = new THREE.Color(color).multiplyScalar(0.8);
     this.staticM.box(w + 0.3, 0.5, d + 0.3, cx, y0 + h + 0.1, cz, roof, rotY);
-    const s = Math.min(w, d) * 0.8;
-    this.dress.roof(cx, cz, s, s, y0 + h + 0.35, h, color);
+    if (h > 22 && this.rand() < 0.6) {
+      const k = 0.55 + this.rand() * 0.2;
+      const th = 4 + this.rand() * 10;
+      body.box(w * k, th, d * k, cx, y0 + h + th / 2, cz, color, rotY);
+      this.staticM.box(w * k + 0.3, 0.4, d * k + 0.3, cx, y0 + h + th + 0.1, cz, roof, rotY);
+      const m = Math.min(w, d) * k;
+      this.dress.roof(cx, cz, m, m, y0 + h + th + 0.3, h + th, color);
+    } else {
+      const m = Math.min(w, d) * 0.8;
+      this.dress.roof(cx, cz, m, m, y0 + h + 0.35, h, color);
+    }
     if (h < 26 && w > 7 && d > 7 && this.rand() < this.district.waterTanks) this.waterTank(cx, y0 + h + 0.35, cz);
     this.boxCollider(w, h, d, cx, y0 + h / 2, cz, 'concrete', undefined, rotY);
+    const frame = { x: cx, z: cz, yaw: rotY };
+    const centre = ts ? { x: this.timesSquare.x, z: this.timesSquare.z } : null;
+    const faces: [[number, number], number, number][] = [
+      [[1, 0], w / 2, d / 2],
+      [[-1, 0], w / 2, d / 2],
+      [[0, 1], d / 2, w / 2],
+      [[0, -1], d / 2, w / 2],
+    ];
+    for (const [n, off, half] of faces) {
+      const [ox, oz] = world(n[0] * (off + 0.6), n[1] * (off + 0.6));
+      if (pointInPoly(foot, ox, oz)) continue; // against the neighbour, not a street
+      this.decor.facade({ n, c: off * (n[0] + n[1]), t0: -half, t1: half, y0, h, glass, color, frame }, centre);
+    }
   }
 
   /** Along every curb of a polygon block: passenger stops, street trees, lamps, a hydrant. */
