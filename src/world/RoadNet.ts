@@ -10,7 +10,7 @@ import { bendConfig, bump, type RoadLayout } from './RoadFeatures';
  * so a district does not have to be a square grid. `RoadNet.grid` makes the classic 10 × 10 grid.
  */
 export type NodeKind = 'cross' | 'roundabout' | 'overpass' | 'end';
-export type BlockKind = 'lot' | 'park' | 'plaza' | 'site' | 'yard' | 'landmark';
+export type BlockKind = 'lot' | 'park' | 'plaza' | 'site' | 'yard' | 'landmark' | 'water';
 
 export interface NetNode {
   id: number;
@@ -36,6 +36,8 @@ export interface NetEdge {
   name: string;
   /** island in the middle: the lanes swing out round it */
   median: boolean;
+  /** no traffic on it (a raised bascule bridge: taxi only, with a jump) */
+  closed?: boolean;
 }
 
 /** A road drawn as a line through points; crossings with other strokes are found automatically. */
@@ -43,6 +45,8 @@ export interface Stroke {
   name: string;
   pts: [number, number][];
   width?: number;
+  /** no traffic: a raised bascule bridge the taxi has to jump */
+  closed?: boolean;
 }
 
 /** A district's road network as drawn strokes, plus what goes where. */
@@ -52,6 +56,8 @@ export interface NetworkSpec {
   roundabouts: [number, number][];
   /** the block containing each point gets that kind (all others are lots) */
   tags: { kind: BlockKind; at: [number, number] }[];
+  /** blocks whose centre lies in a rectangle [x0, z0, x1, z1] get that kind (when no tag says otherwise) */
+  zones?: { kind: BlockKind; rect: [number, number, number, number] }[];
   /** name of the stroke an elevated railway runs above */
   elevated?: string;
 }
@@ -112,10 +118,15 @@ export function insetPolygon(poly: THREE.Vector2[], d: number | number[]) {
     const nor = v2(-t.y, t.x).multiplyScalar(sgn);
     return { o: p.clone().addScaledVector(nor, dist(k)), t, nor };
   });
-  return poly.map((p, k) => {
+  return poly.flatMap((p, k) => {
     const a = sides[(k + n - 1) % n];
     const b = sides[k];
     const den = a.t.x * b.t.y - a.t.y * b.t.x;
+    if (Math.abs(den) < 1e-3 && a.t.dot(b.t) < 0) {
+      // the line turns straight back (the tip of a dead end): a square cap past the end
+      const ahead = p.clone().addScaledVector(a.t, dist(k));
+      return [ahead.clone().addScaledVector(a.nor, dist((k + n - 1) % n)), ahead.addScaledVector(b.nor, dist(k))];
+    }
     if (Math.abs(den) < 1e-3) return p.clone().addScaledVector(b.nor, dist(k));
     // a.o + a.t·u = b.o + b.t·w
     const u = ((b.o.x - a.o.x) * b.t.y - (b.o.y - a.o.y) * b.t.x) / den;
@@ -346,7 +357,8 @@ export class RoadNet {
         const n = nodeAt(c.p);
         if (prev && prev.n.id !== n.id) {
           const via = st.pts.filter((_, k) => st.cum[k] > prev!.t + 0.5 && st.cum[k] < c.t - 0.5).map((p) => p.clone());
-          net.addEdge(prev.n.id, n.id, st.name, via, st.width ?? cfg.roadWidth);
+          const e = net.addEdge(prev.n.id, n.id, st.name, via, st.width ?? cfg.roadWidth);
+          if (st.closed) e.closed = true;
         }
         if (!prev || prev.n.id !== n.id) prev = { t: c.t, n };
       }
@@ -356,7 +368,12 @@ export class RoadNet {
       if (spec.roundabouts.some(([x, z]) => Math.hypot(x - n.x, z - n.z) < 3)) n.kind = 'roundabout';
     }
     net.computeClearances();
-    net.faceBlocks((_c, poly) => spec.tags.find((t) => pointInPoly(poly, t.at[0], t.at[1]))?.kind ?? 'lot');
+    net.faceBlocks(
+      (c, poly) =>
+        spec.tags.find((t) => pointInPoly(poly, t.at[0], t.at[1]))?.kind ??
+        spec.zones?.find(({ rect: [x0, z0, x1, z1] }) => c.x > x0 && c.x < x1 && c.y > z0 && c.y < z1)?.kind ??
+        'lot',
+    );
     return net;
   }
 

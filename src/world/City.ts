@@ -4,6 +4,7 @@ import { rules } from '../config/rules';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import { cityConfig as cfg, cityPitch as P } from '../config/city';
 import { palette } from '../config/palette';
+import { trafficConfig } from '../config/traffic';
 import { facadeMaterial, glassMaterial } from './facadeTex';
 import { Merger, rng } from './Merger';
 import { ParkedCars } from './ParkedCars';
@@ -14,7 +15,10 @@ import { dname } from '../ui/i18n';
 import { GROUP_STATIC, tagCollider, type ImpactMaterial, type Surface } from './physics';
 import { Props } from './Props';
 import { bendConfig, bump, overpassConfig as OP, overpassProfile, RoadLayout, roundaboutConfig as RB, type Overpass, type RoadSeg } from './RoadFeatures';
-import { insetPolygon, RoadNet, type NetBlock } from './RoadNet';
+import { insetPolygon, RoadNet, type NetBlock, type NetEdge, type NetNode } from './RoadNet';
+
+/** Water inside the city: quay walk width, water level, bed, bascule gap and leaf height, pier kicker height (m). */
+const WATER = { quay: 2.5, level: -1.1, bed: -3, gap: 9, leaf: 2.2, kicker: 1.7 };
 import { districts, type District, type DistrictId } from '../config/districts';
 
 
@@ -49,6 +53,9 @@ export class City {
   readonly props: Props;
   readonly cars: ParkedCars;
   readonly half: number; // half size of the drivable area
+  /** water outlines inside the city (x, z), and the gaps of raised bascule bridges */
+  readonly waterHoles: THREE.Vector2[][] = [];
+  readonly basculeGaps: THREE.Vector2[][] = [];
   readonly decor: CityDecor;
   /** centre of the Times-Square crossing */
   readonly timesSquare: THREE.Vector3;
@@ -243,8 +250,14 @@ export class City {
     // ground (the district's road surface) – covers city plus backdrop ring
     const G = half * 2 + 120;
     const flat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-    this.scene.add(this.dress.ground(G));
-    this.boxCollider(G, 1, G, 0, -0.5, 0, 'concrete', this.district.road);
+    // water inside the city (canals, basins): holes in the ground behind a quay walk, and the gap of a raised bascule bridge
+    const net0 = this.net;
+    for (const b of net0.blocks) if (b.kind === 'water') this.waterHoles.push(insetPolygon(b.poly, WATER.quay));
+    for (const e of net0.edges) if (e.closed) this.basculeGaps.push(this.basculeGap(e));
+    const holes = [...this.waterHoles, ...this.basculeGaps];
+    this.scene.add(this.dress.ground(G, holes));
+    if (holes.length) this.groundWithHoles(G, holes);
+    else this.boxCollider(G, 1, G, 0, -0.5, 0, 'concrete', this.district.road);
 
     // road markings: dashed centre lines and crosswalks, along every road of the network
     const net = this.net;
@@ -271,10 +284,14 @@ export class City {
     for (const m of this.roads.medians) this.buildMedian(m);
 
     // blocks
+    let hole = 0;
     for (const b of net.blocks) {
       if (b.cell) this.gridBlock(b.cell[0], b.cell[1]);
+      else if (b.kind === 'water') this.waterBlock(b, this.waterHoles[hole++]);
       else this.polyBlock(b);
     }
+    for (const e of net.edges) if (e.closed) this.buildBascule(e);
+    for (const n of net.nodes) if (n.kind === 'end' && this.waterHoles.length) this.pierRamp(n);
 
     for (const n of this.net.nodes) {
       if (n.kind !== 'roundabout') continue;
@@ -298,7 +315,7 @@ export class City {
     const pc = this.district.parkedCarChance;
     const ea = this.district.elevatedAvenue;
     for (const e of net.edges) {
-      if (e.median || e.width > cfg.roadWidth) continue; // no parking on islands' roads or expressways
+      if (e.median || e.width > cfg.roadWidth || e.closed || net.nodes[e.a].kind === 'end' || net.nodes[e.b].kind === 'end') continue; // no parking on islands' roads, expressways, bridges up or piers
       const s1 = e.len - net.nodes[e.b].r - 7;
       for (let t = net.nodes[e.a].r + 7; t < s1; t += 6.5) {
         net.at(e, t, pt, dir);
@@ -307,6 +324,7 @@ export class City {
           const off = side * (e.width / 2 - 1.15);
           const x = pt.x - dir.y * off;
           const z = pt.y + dir.x * off;
+          if (this.waterHoles.length && this.inWater(x - dir.y * side * 6, z + dir.x * side * 6)) continue; // not along a quay
           if (this.rand() < pc && !this.roads.onOverpass(x, z)) this.cars.add(x, z, Math.atan2(dir.x, dir.y) + (side > 0 ? 0 : Math.PI), this.rand());
         }
       }
@@ -352,8 +370,9 @@ export class City {
 
   // ------------------------------------------------------------ polygon blocks
   /** Flat solid from a ground outline (any simple polygon): mesh and a trimesh collider. */
-  private slab(poly: THREE.Vector2[], y0: number, h: number, color: number, surface?: Surface) {
+  private slab(poly: THREE.Vector2[], y0: number, h: number, color: number, surface?: Surface, holes: THREE.Vector2[][] = []) {
     const shape = new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, p.y)));
+    for (const hl of holes) shape.holes.push(new THREE.Path(hl.map((p) => new THREE.Vector2(p.x, p.y))));
     // shape (x, z) → extruded along +z, turned so the extrusion points down
     const geo = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false }).rotateX(Math.PI / 2).translate(0, y0 + h, 0);
     const pos = geo.getAttribute('position');
@@ -363,6 +382,217 @@ export class City {
     if (surface === undefined) return;
     const c = this.world.createCollider(RAPIER.ColliderDesc.trimesh(verts, idx).setCollisionGroups(GROUP_STATIC).setFriction(0.7), this.staticBody(0, 0, 0));
     tagCollider(c, { material: 'concrete', surface });
+  }
+
+  /** The ground's collider with holes cut for the water (and a bed below, where a taxi that falls in lands). */
+  private groundWithHoles(G: number, holes: THREE.Vector2[][]) {
+    const shape = new THREE.Shape([new THREE.Vector2(-G / 2, -G / 2), new THREE.Vector2(G / 2, -G / 2), new THREE.Vector2(G / 2, G / 2), new THREE.Vector2(-G / 2, G / 2)]);
+    for (const h of holes) shape.holes.push(new THREE.Path(h.map((p) => new THREE.Vector2(p.x, p.y))));
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false, curveSegments: 1 }).rotateX(Math.PI / 2);
+    const pos = geo.getAttribute('position');
+    const c = this.world.createCollider(
+      RAPIER.ColliderDesc.trimesh(new Float32Array(pos.array as ArrayLike<number>), new Uint32Array(pos.count).map((_, k) => k)).setCollisionGroups(GROUP_STATIC).setFriction(0.7),
+      this.staticBody(0, 0, 0),
+    );
+    tagCollider(c, { material: 'concrete', surface: this.district.road });
+    geo.dispose();
+    this.boxCollider(G, 1, G, 0, WATER.bed - 0.5, 0, 'concrete', 'cobble');
+  }
+
+  /** Is (x, z) over open water (a canal, the basin or a bridge gap)? */
+  inWater(x: number, z: number) {
+    return [...this.waterHoles, ...this.basculeGaps].some((h) => pointInPoly(h, x, z));
+  }
+
+  /** Where a taxi fished out of the water is put back: the nearest lane of an open road, facing along it. */
+  rescue(x: number, z: number) {
+    const net = this.net;
+    const p = new THREE.Vector2();
+    const d = new THREE.Vector2();
+    let best = { x: 0, z: 0, yaw: 0, dist: Infinity };
+    for (const e of net.edges) {
+      if (e.closed || net.nodes[e.a].kind === 'end' || net.nodes[e.b].kind === 'end') continue;
+      const s0 = net.nodes[e.a].r + 3;
+      const s1 = e.len - net.nodes[e.b].r - 3;
+      for (let s = s0; s <= s1; s += 3) {
+        net.at(e, s, p, d);
+        const dist = Math.hypot(p.x - x, p.y - z);
+        if (dist >= best.dist) continue;
+        // the lane heading away from the water's side is as good as the other: keep to the right of travel
+        const sign = (x - p.x) * -d.y + (z - p.y) * d.x > 0 ? 1 : -1; // water on the right of d: drive the other way
+        const hx = d.x * -sign;
+        const hz = d.y * -sign;
+        const off = (trafficConfig.laneOffset * e.width) / cfg.roadWidth;
+        best = { x: p.x - hz * off, z: p.y + hx * off, yaw: Math.atan2(-hx, -hz), dist };
+      }
+    }
+    return best;
+  }
+
+  /** Quay walk, walls, water and a parapet round a canal or basin (open where a pier ends: ramps fly over it). */
+  private waterBlock(b: NetBlock, hole: THREE.Vector2[]) {
+    const sh = cfg.sidewalkHeight;
+    this.slab(b.poly, 0, sh, 0x8f8a82, 'cobble', [hole]);
+    this.dress.innerWater(hole, WATER.level);
+    const ends = this.net.nodes.filter((n) => n.kind === 'end');
+    const n = hole.length;
+    for (let k = 0; k < n; k++) {
+      const a = hole[k];
+      const q = hole[(k + 1) % n];
+      const len = a.distanceTo(q);
+      if (len < 0.05) continue;
+      const mx = (a.x + q.x) / 2;
+      const mz = (a.y + q.y) / 2;
+      const rot = Math.atan2(q.x - a.x, q.y - a.y);
+      // the wall face, just outside the water (normal points away from the hole's inside)
+      const nx = (q.y - a.y) / len;
+      const nz = -(q.x - a.x) / len;
+      const out = pointInPoly(hole, mx + nx * 0.5, mz + nz * 0.5) ? -1 : 1;
+      this.staticM.box(0.4, sh - WATER.bed, len + 0.4, mx + nx * out * 0.2, (sh + WATER.bed) / 2, mz + nz * out * 0.2, 0x5f5a55, rot);
+      // parapet, left open at the tip of a pier
+      if (ends.some((e) => Math.hypot(e.x - mx, e.z - mz) < 10)) {
+        for (const p of [a, q]) {
+          this.staticM.add(new THREE.CylinderGeometry(0.3, 0.38, 0.7, 8), 0xffc21a, new THREE.Matrix4().makeTranslation(p.x + nx * out * 0.5, sh + 0.35, p.y + nz * out * 0.5));
+        }
+        continue;
+      }
+      const px = mx + nx * out * 0.25;
+      const pz = mz + nz * out * 0.25;
+      this.staticM.box(0.45, 0.75, len, px, sh + 0.375, pz, 0x9a948c, rot);
+      this.staticM.box(0.55, 0.08, len, px, sh + 0.78, pz, 0xb8b2a8, rot);
+      this.boxCollider(0.45, 0.8, len, px, sh + 0.4, pz, 'concrete', undefined, rot);
+    }
+  }
+
+  /** The gap in the middle of a raised bascule bridge (a hole down to the water). */
+  private basculeGap(e: NetEdge) {
+    const p = new THREE.Vector2();
+    const d = new THREE.Vector2();
+    this.net.at(e, e.len / 2, p, d);
+    const g = WATER.gap / 2;
+    const w = e.width / 2 + 0.8;
+    const nx = -d.y;
+    const nz = d.x;
+    return [
+      new THREE.Vector2(p.x - d.x * g - nx * w, p.y - d.y * g - nz * w),
+      new THREE.Vector2(p.x + d.x * g - nx * w, p.y + d.y * g - nz * w),
+      new THREE.Vector2(p.x + d.x * g + nx * w, p.y + d.y * g + nz * w),
+      new THREE.Vector2(p.x - d.x * g + nx * w, p.y - d.y * g + nz * w),
+    ];
+  }
+
+  /** A raised bascule bridge: two steel leaves tilted up towards a gap over the water; jump it or swim. */
+  private buildBascule(e: NetEdge) {
+    const net = this.net;
+    const p = new THREE.Vector2();
+    const d = new THREE.Vector2();
+    const mid = e.len / 2;
+    const g = WATER.gap / 2;
+    const steel = 0x8a3b32;
+    const gap = this.basculeGaps[net.edges.filter((x) => x.closed).indexOf(e)];
+    this.dress.innerWater(gap, WATER.level);
+    for (let k = 0; k < 4; k++) {
+      const a = gap[k];
+      const q = gap[(k + 1) % 4];
+      const len = a.distanceTo(q);
+      const nx = (q.y - a.y) / len;
+      const nz = -(q.x - a.x) / len;
+      const out = pointInPoly(gap, (a.x + q.x) / 2 + nx * 0.5, (a.y + q.y) / 2 + nz * 0.5) ? -1 : 1;
+      this.staticM.box(0.4, -WATER.bed, len + 0.4, (a.x + q.x) / 2 + nx * out * 0.2, WATER.bed / 2, (a.y + q.y) / 2 + nz * out * 0.2, 0x4a4643, Math.atan2(q.x - a.x, q.y - a.y));
+    }
+    for (const side of [-1, 1]) {
+      // leaf: from the end of the crossing to the gap, rising towards the gap
+      const s0 = side < 0 ? net.nodes[e.a].r : mid + g;
+      const s1 = side < 0 ? mid - g : e.len - net.nodes[e.b].r;
+      net.at(e, (s0 + s1) / 2, p, d);
+      const up = d.clone().multiplyScalar(-side); // the direction the leaf rises in
+      this.ramp(p.x, p.y, 0, e.width, s1 - s0, WATER.leaf, Math.atan2(-up.x, -up.y), steel);
+      // counterweight towers on both sides at the hinge, with red warning lights
+      net.at(e, side < 0 ? s0 : s1, p, d);
+      for (const lr of [-1, 1]) {
+        const x = p.x - d.y * lr * (e.width / 2 + 1.6);
+        const z = p.y + d.x * lr * (e.width / 2 + 1.6);
+        const rot = Math.atan2(d.x, d.y);
+        this.staticM.box(2.2, 7, 2.2, x, 3.5, z, 0x6b6f75, rot);
+        this.staticM.box(2.6, 0.5, 2.6, x, 7.25, z, steel, rot);
+        this.staticM.box(0.5, 0.5, 0.5, x, 7.8, z, 0xff3a2a, rot);
+        this.boxCollider(2.2, 7, 2.2, x, 3.5, z, 'concrete', undefined, rot);
+      }
+      // hazard stripes across the road before the leaf
+      net.at(e, side < 0 ? s0 - 1.2 : s1 + 1.2, p, d);
+      for (let l = -e.width / 2 + 0.5; l < e.width / 2; l += 1.4) {
+        this.staticM.box(0.7, 0.03, 1.2, p.x - d.y * l, 0.02, p.y + d.x * l, (Math.round(l / 1.4) & 1) ? 0x222222 : 0xffc21a, Math.atan2(d.x, d.y));
+      }
+    }
+  }
+
+  /** A kicker ramp at the tip of a pier, aimed out over the water. */
+  private pierRamp(n: NetNode) {
+    const e = this.net.edges[n.edges[0]];
+    const q = e.a === n.id ? e.pts[1] : e.pts[e.pts.length - 2];
+    const d = new THREE.Vector2(n.x - q.x, n.z - q.y).normalize();
+    const tip = e.width / 2; // the road ends this far past the node
+    const L = 10;
+    const c = new THREE.Vector2(n.x, n.z).addScaledVector(d, tip - L / 2);
+    this.ramp(c.x, c.y, 0, e.width - 2, L, WATER.kicker, Math.atan2(-d.x, -d.y), 0x8a8f96);
+  }
+
+  /** Container yard of any shape: stacks in rows along its longest side, lanes between, ramps onto some stacks. */
+  private polyYard(foot: THREE.Vector2[], centre: THREE.Vector2, keepClear = 0) {
+    const y = cfg.sidewalkHeight;
+    let o = foot[0];
+    let ang = 0;
+    let best = 0;
+    foot.forEach((p, k) => {
+      const q = foot[(k + 1) % foot.length];
+      if (p.distanceTo(q) > best) {
+        best = p.distanceTo(q);
+        o = p;
+        ang = Math.atan2(q.y - p.y, q.x - p.x);
+      }
+    });
+    const u = new THREE.Vector2(Math.cos(ang), Math.sin(ang));
+    let v = new THREE.Vector2(-u.y, u.x);
+    // v points into the yard
+    const c = new THREE.Vector2();
+    foot.forEach((p) => c.add(p));
+    c.divideScalar(foot.length);
+    if (v.dot(c.clone().sub(o)) < 0) v = v.negate();
+    const world = (a: number, b: number) => o.clone().addScaledVector(u, a).addScaledVector(v, b);
+    const us = foot.map((p) => p.clone().sub(o).dot(u));
+    const vs = foot.map((p) => p.clone().sub(o).dot(v));
+    const [u0, u1, v1] = [Math.min(...us), Math.max(...us), Math.max(...vs)];
+    const rot = Math.atan2(-u.y, u.x);
+    const L = 12.6;
+    const W = 2.6;
+    const inside = (a: number, b: number, hu: number, hv: number) =>
+      [[-hu, -hv], [hu, -hv], [hu, hv], [-hu, hv]].every(([da, db]) => {
+        const w = world(a + da, b + db);
+        return pointInPoly(foot, w.x, w.y);
+      });
+    let rampsLeft = 2;
+    // a double row of stacks (2 boxes wide), then a lane 7.5 m wide
+    for (let b = 2.5; b + 2 * W < v1 - 1; b += 2 * W + 7.5) {
+      for (let a = u0 + 2; a + L < u1 - 2; a += L + 1.2) {
+        if (this.rand() < 0.12) continue; // a gap to cut through
+        for (const row of [0, 1]) {
+          const cu = a + L / 2;
+          const cv = b + W / 2 + row * W;
+          if (!inside(cu, cv, L / 2 + 0.5, W / 2 + 0.3)) continue;
+          const at = world(cu, cv);
+          if (Math.abs(at.x - centre.x) < keepClear + L / 2 && Math.abs(at.y - centre.y) < keepClear + L / 2) continue;
+          const n = 1 + Math.floor(this.rand() * 3);
+          const w = world(cu, cv);
+          for (let l = 0; l < n; l++) this.container(w.x, y + l * 2.62, w.y, rot);
+          // a ramp onto a single box from the lane side
+          if (n === 1 && row === 1 && rampsLeft > 0 && inside(cu, cv + W / 2 + 3.5, 2.5, 3.5) && this.rand() < 0.5) {
+            rampsLeft--;
+            const r = world(cu, cv + W / 2 + 3.5);
+            this.ramp(r.x, r.y, y, 5, 7, 2.6, Math.atan2(v.x, v.y), 0x8a8f96);
+          }
+        }
+      }
+    }
   }
 
   /** Does a square of half size h round (x, z) fit inside the polygon? */
@@ -392,6 +622,10 @@ export class City {
     } else if (kind === 'landmark' && big) {
       this.lot = { cx: c.x, cz: c.y, ts: false };
       this.buildLandmark(c.x, c.y);
+      // the harbour's gantry crane stands in a container yard
+      if (this.district.landmark === 'gantry') this.polyYard(inner, c, 24);
+    } else if (kind === 'yard') {
+      this.polyYard(inner, c);
     } else if (kind !== 'lot') {
       if (big) this.buildPlaza(c.x, c.y);
       else this.scatterTrees(inner, 0, Math.floor(Math.abs(areaOf(inner)) / 260));

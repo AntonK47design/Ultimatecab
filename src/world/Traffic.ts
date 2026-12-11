@@ -161,8 +161,13 @@ export class Traffic {
     const p0 = v2().copy(pts[pts.length - 1]);
     const d = v2().subVectors(pts[pts.length - 1], pts[pts.length - 2]).normalize();
     // the ways on, each with its lane and the direction it leaves in
+    // no traffic onto a raised bascule bridge or out onto a pier (a dead end)
+    const open = (id: number) => {
+      const o = net.edges[id];
+      return !o.closed && net.nodes[net.other(o, node.id)].kind !== 'end';
+    };
     const ways = node.edges
-      .filter((id) => id !== edge.id)
+      .filter((id) => id !== edge.id && open(id))
       .map((id) => {
         const lane = this.lane(net.edges[id], node.id);
         return { id, lane, e: v2().subVectors(lane[1], lane[0]).normalize() };
@@ -339,6 +344,7 @@ export class Traffic {
   private respawn(car: TrafficCar, taxiPos: THREE.Vector3, minDist: number, maxDist = Infinity, fwd?: THREE.Vector3) {
     for (let attempt = 0; attempt < 80; attempt++) {
       const e = this.net.edges[Math.floor(Math.random() * this.net.edges.length)];
+      if (e.closed || this.net.nodes[e.a].kind === 'end' || this.net.nodes[e.b].kind === 'end') continue;
       car.edge = e.id;
       car.from = Math.random() < 0.5 ? e.a : e.b;
       car.next = null;

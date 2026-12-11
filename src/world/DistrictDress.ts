@@ -50,7 +50,8 @@ export class DistrictDress {
 
   // ---------------------------------------------------------------- ground
   /** The ground plane with the district's road texture; on the harbour it stops at the quay. */
-  ground(G: number): THREE.Mesh {
+  /** The ground plane (road surface); `holes` (x, z outlines) are cut out of it (canals, basins). */
+  ground(G: number, holes: THREE.Vector2[][] = []): THREE.Mesh {
     const d = this.a.district;
     const tile = this.theme === 'brownstone' ? 3 : this.theme === 'harbor' ? 8 : 0;
     const tex = tile ? groundTexture(this.theme, d.roadColor) : null;
@@ -63,12 +64,37 @@ export class DistrictDress {
       depth = south + G / 2;
       oz = (south - G / 2) / 2;
     }
-    if (tex) tex.repeat.set(G / tile, depth / tile);
-    const geo = new THREE.PlaneGeometry(G, depth);
+    if (!holes.length) {
+      if (tex) tex.repeat.set(G / tile, depth / tile);
+      const geo = new THREE.PlaneGeometry(G, depth);
+      geo.rotateX(-Math.PI / 2);
+      const m = new THREE.Mesh(geo, mat);
+      m.position.z = oz;
+      return m;
+    }
+    // a shape with holes: drawn in (x, −z), turned flat; its uvs are in metres
+    if (tex) tex.repeat.set(1 / tile, 1 / tile);
+    const [z0, z1] = [oz - depth / 2, oz + depth / 2];
+    const shape = new THREE.Shape([new THREE.Vector2(-G / 2, -z0), new THREE.Vector2(-G / 2, -z1), new THREE.Vector2(G / 2, -z1), new THREE.Vector2(G / 2, -z0)]);
+    for (const h of holes) shape.holes.push(new THREE.Path(h.map((p) => new THREE.Vector2(p.x, -p.y))));
+    const geo = new THREE.ShapeGeometry(shape);
     geo.rotateX(-Math.PI / 2);
-    const m = new THREE.Mesh(geo, mat);
-    m.position.z = oz;
-    return m;
+    return new THREE.Mesh(geo, mat);
+  }
+
+  /** Water filling an outline (x, z) at height y: canals and basins inside the city. */
+  innerWater(poly: THREE.Vector2[], y: number) {
+    const tex = waterTexture();
+    tex.repeat.set(1 / 24, 1 / 24);
+    const geo = new THREE.ShapeGeometry(new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, -p.y))));
+    geo.rotateX(-Math.PI / 2);
+    const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex }));
+    m.position.y = y;
+    this.a.scene.add(m);
+    this.updaters.push((dt) => {
+      tex.offset.x += dt * 0.012;
+      tex.offset.y += dt * 0.02;
+    });
   }
 
   // ---------------------------------------------------------------- lamps

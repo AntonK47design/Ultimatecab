@@ -345,6 +345,17 @@ export class Game {
   }
 
   /** Tunnel gates at the city edge: drive in to carry on in the next district. */
+  /** Fallen into a canal or the basin: fished out onto the nearest road. */
+  private checkWater() {
+    const p = this.taxi.position;
+    if (p.y > -1.6 || !this.city) return;
+    const r = this.city.rescue(p.x, p.z);
+    this.sfx.splash();
+    this.taxi.reset({ x: r.x, y: this.spawn.y, z: r.z }, r.yaw);
+    this.cam.snap();
+    this.hud.toast(t('splash'), 'bad', 1.8);
+  }
+
   private checkPortals() {
     const c = this.city;
     if (!c) return;
@@ -844,6 +855,7 @@ export class Game {
       this.playSinceAd += frameDt;
     }
     if (this.state === 'playing') this.checkPortals();
+    if (this.state === 'playing') this.checkWater();
     this.passengers?.update(frameDt, this.taxi, this.cam.camera.position, this.state === 'playing');
     this.updateTargets();
 

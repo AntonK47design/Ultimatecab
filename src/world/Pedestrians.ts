@@ -175,6 +175,7 @@ export class Pedestrians {
   /** crossings: (block, corner, walking direction) → block and corner on the other side */
   private links = new Map<number, [number, number]>();
 
+  private blocked: (x: number, z: number) => boolean = () => false;
   constructor(
     scene: THREE.Scene,
     count: number,
@@ -192,6 +193,18 @@ export class Pedestrians {
       });
       return { pts, cum, perim: cum[pts.length], dirs, curb: b.poly, wall: inset(b.poly, SW), keep: inset(b.poly, SW - 0.3) };
     });
+    // nobody walks across a raised bascule bridge
+    const closed = net.edges.filter((e) => e.closed);
+    const pt = new THREE.Vector2();
+    const dir = new THREE.Vector2();
+    this.blocked = (x, z) =>
+      closed.some((e) => {
+        for (let s = net.nodes[e.a].r; s <= e.len - net.nodes[e.b].r; s += 2) {
+          net.at(e, s, pt, dir);
+          if (Math.hypot(pt.x - x, pt.y - z) < e.width / 2 + 3) return true;
+        }
+        return false;
+      });
     this.linkCrossings();
     const mat = crowdMaterial();
     const part = (geo: THREE.BufferGeometry, n: number): Part => {
@@ -298,6 +311,7 @@ export class Pedestrians {
               t.subVectors(q, ring.pts[k]);
               const along = t.dot(h);
               if (along < 2 || along >= best || Math.abs(t.x * h.y - t.y * h.x) > 1) return;
+              if (this.blocked((q.x + ring.pts[k].x) / 2, (q.y + ring.pts[k].y) / 2)) return;
               best = along;
               hit = [oi, qk];
             });

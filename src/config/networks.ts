@@ -173,3 +173,69 @@ export const financeNetwork: NetworkSpec = {
     { kind: 'plaza', at: [-215, -215] },
   ],
 };
+
+/**
+ * Harbour: a canal splits the district. North of it the container terminal (big yards between
+ * narrow lanes), south of it the old harbour streets and an inner basin with three piers that end
+ * in ramps over the water. Four bridges cross the canal; the middle one is a raised bascule bridge,
+ * closed to traffic: the taxi has to jump the gap.
+ */
+const CN = 10; // canal: quay roads north and south of the water
+const CS = 50;
+const QY = 165; // quay street along the basin
+export const docksNetwork: NetworkSpec = {
+  strokes: [
+    // outer ring
+    { name: 'Ferry St', pts: [[-E, -E], [E, -E]] },
+    { name: 'Terminal Ave', pts: [[E, -E], [E, E]] },
+    { name: 'Harbor Rd', pts: [[E, E], [-E, E]] },
+    { name: 'Pier Ave', pts: [[-E, E], [-E, -E]] },
+    // the canal
+    { name: 'North Quay', pts: [[-E, CN], [E, CN]] },
+    { name: 'South Quay', pts: [[-E, CS], [E, CS]] },
+    // container terminal: wide avenues, a cross road, narrow lanes between the yards
+    { name: 'Crane Ave', pts: [[-130, -E], [-130, CN]] },
+    { name: 'Gate Ave', pts: [[0, -E], [0, CN]] },
+    { name: 'Stack Ave', pts: [[130, -E], [130, CN]] },
+    { name: 'Terminal Rd', pts: [[-E, -120], [E, -120]] },
+    { name: 'Reefer Ln', pts: [[-E, -185], [0, -185]], width: 9 },
+    { name: 'Lashing Ln', pts: [[-130, -55], [E, -55]], width: 9 },
+    { name: 'Bay 1', pts: [[-195, -120], [-195, CN]], width: 9 },
+    { name: 'Bay 2', pts: [[-65, -E], [-65, -120]], width: 9 },
+    { name: 'Bay 3', pts: [[65, -120], [65, CN]], width: 9 },
+    { name: 'Bay 4', pts: [[195, -E], [195, -120]], width: 9 },
+    // bridges over the canal
+    { name: 'Iron Bridge', pts: [[-130, CN], [-130, CS]] },
+    { name: 'Bascule Bridge', pts: [[0, CN], [0, CS]], closed: true },
+    { name: 'Swing Bridge', pts: [[130, CN], [130, CS]] },
+    // old harbour streets
+    { name: 'Net St', pts: [[-170, CS], [-170, E]] },
+    { name: 'Main St', pts: [[0, CS], [0, QY]] },
+    { name: 'Cannery Row', pts: [[170, CS], [170, E]] },
+    { name: 'Market St', pts: [[-E, 108], [E, 108]] },
+    { name: 'Rope Walk', pts: [[-130, CS], [-72, 108]] },
+    { name: 'Chandler St', pts: [[-72, 108], [-72, QY]] },
+    { name: 'Tar St', pts: [[85, CS], [85, 108]] },
+    { name: 'Salt Ln', pts: [[-E, 205], [-170, 205]], width: 9 },
+    { name: 'Smoke Ln', pts: [[170, 205], [E, 205]], width: 9 },
+    // the basin: quay street and three piers
+    { name: 'Quay St', pts: [[-170, QY], [170, QY]] },
+    { name: 'Pier 1', pts: [[-110, QY], [-110, 222]], width: 12 },
+    { name: 'Pier 2', pts: [[0, QY], [0, 222]], width: 12 },
+    { name: 'Pier 3', pts: [[110, QY], [110, 222]], width: 12 },
+  ],
+  roundabouts: [],
+  tags: [
+    // canal and basin
+    { kind: 'water', at: [-200, 30] },
+    { kind: 'water', at: [-60, 30] },
+    { kind: 'water', at: [60, 30] },
+    { kind: 'water', at: [200, 30] },
+    { kind: 'water', at: [-140, 215] },
+    { kind: 'landmark', at: [-30, -90] },
+    { kind: 'park', at: [-215, 230] },
+    { kind: 'plaza', at: [-40, 140] },
+    { kind: 'site', at: [210, 80] },
+  ],
+  zones: [{ kind: 'yard', rect: [-E, -E, E, CN] }],
+};

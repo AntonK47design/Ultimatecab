@@ -71,7 +71,7 @@ export class Minimap {
       g.stroke();
     }
     // blocks on top (grid blocks keep their rounded corners)
-    const fill: Record<string, string> = { park: COLORS.park, plaza: COLORS.plaza, site: COLORS.yard, yard: COLORS.yard };
+    const fill: Record<string, string> = { park: COLORS.park, plaza: COLORS.plaza, site: COLORS.yard, yard: COLORS.yard, water: COLORS.water };
     for (const b of net.blocks) {
       // road under a rounded corner
       g.fillStyle = COLORS.road;

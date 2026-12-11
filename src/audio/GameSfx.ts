@@ -40,6 +40,12 @@ export class GameSfx {
     if (t > 0) samples.play('bell', { gain: 0.3, rate: 1.5, at: t + 0.12 });
   }
 
+  /** the taxi lands in the water */
+  splash() {
+    samples.play('splat', { gain: 1, rate: 0.55 });
+    samples.play('whoosh', { gain: 0.5, rate: 0.7 });
+  }
+
   cakeSplat() {
     samples.play('splat', { gain: 0.8 });
   }
