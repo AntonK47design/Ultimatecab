@@ -4,7 +4,8 @@ import { trafficConfig as cfg } from '../config/traffic';
 import type { Car } from './ParkedCars';
 import { GROUP_PROP, tagCollider } from './physics';
 import { roundaboutConfig, type RoadLayout } from './RoadFeatures';
-import type { RoadNet } from './RoadNet';
+import type { NetEdge, RoadNet } from './RoadNet';
+import { cityConfig } from '../config/city';
 import { pickVehicle, VEHICLES, VehicleMeshes, type VehicleModel } from './vehicleModels';
 
 /** Something a traffic car must not drive into (taxi, pedestrian on the road). */
@@ -137,9 +138,14 @@ export class Traffic {
     pc.len = Math.max(0.1, pc.cum[pc.cum.length - 1]);
   }
 
+  /** The right-hand lane of a road leaving node `from` (wider roads: further out). */
+  private lane(e: NetEdge, from: number) {
+    return this.net.lane(e, from, cfg.laneOffset * (e.width / cityConfig.roadWidth));
+  }
+
   /** Drive down the lane of the car's road (from `car.from` to the other end). */
   private straightPiece(car: TrafficCar) {
-    const lane = car.next ?? this.net.lane(this.net.edges[car.edge], car.from, cfg.laneOffset);
+    const lane = car.next ?? this.lane(this.net.edges[car.edge], car.from);
     car.next = null;
     this.setPolyline(car.piece, lane);
     car.piece.turn = false;
@@ -158,13 +164,13 @@ export class Traffic {
     const ways = node.edges
       .filter((id) => id !== edge.id)
       .map((id) => {
-        const lane = net.lane(net.edges[id], node.id, cfg.laneOffset);
+        const lane = this.lane(net.edges[id], node.id);
         return { id, lane, e: v2().subVectors(lane[1], lane[0]).normalize() };
       });
     let way: (typeof ways)[number];
     if (!ways.length) {
       // dead end: U-turn back down the same road
-      const lane = net.lane(edge, node.id, cfg.laneOffset);
+      const lane = this.lane(edge, node.id);
       way = { id: edge.id, lane, e: v2().subVectors(lane[1], lane[0]).normalize() };
     } else {
       const straight = ways.reduce((m, w) => (w.e.dot(d) > m.e.dot(d) ? w : m));
@@ -244,19 +250,24 @@ export class Traffic {
   private roundaboutPath(pc: Piece, n: THREE.Vector2, d: THREE.Vector2, e: THREE.Vector2, corner: THREE.Vector2 | null) {
     const R = roundaboutConfig.ring;
     const ang = (p: THREE.Vector2) => Math.atan2(p.x - n.x, p.y - n.y);
-    const a0 = ang(pc.p0);
-    let span = ang(pc.p1) - a0;
+    // a roundabout in a wide crossing: drive straight in along the lane until close to the ring (and out the same way)
+    const lead0 = pc.p0.distanceTo(n) - (R + 3);
+    const lead1 = pc.p1.distanceTo(n) - (R + 3);
+    const e0 = lead0 > 0 ? pc.p0.clone().addScaledVector(d, lead0) : pc.p0.clone();
+    const x1 = lead1 > 0 ? pc.p1.clone().addScaledVector(e, -lead1) : pc.p1.clone();
+    const a0 = ang(e0);
+    let span = ang(x1) - a0;
     while (span <= 0.05) span += Math.PI * 2;
     while (span > Math.PI * 2 + 0.05) span -= Math.PI * 2;
     const m = Math.min(0.45, span * 0.3);
-    let pts: THREE.Vector2[] = [pc.p0.clone(), new THREE.Vector2(pc.p0.x + d.x * 1.2, pc.p0.y + d.y * 1.2)];
+    let pts: THREE.Vector2[] = [pc.p0.clone(), ...(lead0 > 0 ? [e0] : []), new THREE.Vector2(e0.x + d.x * 1.2, e0.y + d.y * 1.2)];
     const steps = corner ? -1 : Math.max(1, Math.ceil((span - 2 * m) / 0.3));
     if (corner) pts.push(corner);
     for (let k = 0; k <= steps; k++) {
       const a = a0 + m + ((span - 2 * m) * k) / steps;
       pts.push(new THREE.Vector2(n.x + Math.sin(a) * R, n.y + Math.cos(a) * R));
     }
-    pts.push(new THREE.Vector2(pc.p1.x - e.x * 1.2, pc.p1.y - e.y * 1.2), pc.p1.clone());
+    pts.push(new THREE.Vector2(x1.x - e.x * 1.2, x1.y - e.y * 1.2), ...(lead1 > 0 ? [x1] : []), pc.p1.clone());
     // Chaikin smoothing, ends kept
     for (let it = 0; it < 3; it++) {
       const s: THREE.Vector2[] = [pts[0]];
@@ -410,7 +421,9 @@ export class Traffic {
       // obstacle ahead → target speed
       const rx = -car.fwd.y;
       const ry = car.fwd.x;
-      let limit = car.inCross && car.piece.turn ? cfg.turnSpeed : car.cruise;
+      // wide roads (expressways) are driven faster
+      const wide = !car.inCross && this.net.edges[car.edge].width > cityConfig.roadWidth;
+      let limit = car.inCross && car.piece.turn ? cfg.turnSpeed : car.cruise * (wide ? 1.35 : 1);
       // slow down before a turn
       if (!car.inCross) {
         const toEnd = car.piece.len - car.s;

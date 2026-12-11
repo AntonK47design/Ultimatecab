@@ -262,7 +262,8 @@ export class City {
       // crosswalk stripes across both ends
       for (const end of [s0 + 1.4, s1 - 1.4]) {
         net.at(e, end, pt, dir);
-        for (let l = -5; l <= 5; l += 1.4) this.staticM.box(0.7, 0.02, 2.2, pt.x - dir.y * l, 0.012, pt.y + dir.x * l, palette.line, Math.atan2(dir.x, dir.y));
+        const hw = e.width / 2 - 2;
+        for (let l = -hw; l <= hw + 0.01; l += (2 * hw) / Math.round((2 * hw) / 1.4)) this.staticM.box(0.7, 0.02, 2.2, pt.x - dir.y * l, 0.012, pt.y + dir.x * l, palette.line, Math.atan2(dir.x, dir.y));
       }
     }
 
@@ -297,7 +298,7 @@ export class City {
     const pc = this.district.parkedCarChance;
     const ea = this.district.elevatedAvenue;
     for (const e of net.edges) {
-      if (e.median) continue;
+      if (e.median || e.width > cfg.roadWidth) continue; // no parking on islands' roads or expressways
       const s1 = e.len - net.nodes[e.b].r - 7;
       for (let t = net.nodes[e.a].r + 7; t < s1; t += 6.5) {
         net.at(e, t, pt, dir);
@@ -328,7 +329,11 @@ export class City {
 
     this.dress.centre(this.district.network ? 34 : 44);
     this.dress.waterfront();
-    if (this.district.elevatedAvenue >= 0) this.buildElevated(this.roadCoord(this.district.elevatedAvenue));
+    const el = this.district.network?.elevated;
+    if (el) {
+      const st = this.district.network!.strokes.find((x) => x.name === el);
+      if (st) this.buildElevatedAlong(st.pts.map(([x, z]) => new THREE.Vector2(x, z)));
+    } else if (this.district.elevatedAvenue >= 0) this.buildElevated(this.roadCoord(this.district.elevatedAvenue));
 
     // tunnel gates to the other districts at the ends of the middle avenue / street (north, east, west)
     const sides: [number, number][] = [[0, -1], [1, 0], [-1, 0]];
@@ -1198,6 +1203,63 @@ export class City {
   }
 
   /** Elevated train along an avenue: steel deck on columns at the curbs, a parked train on top. */
+  /** The elevated railway above any road line: deck, girders and rails in pieces, pillars clear of the crossings. */
+  private buildElevatedAlong(line: THREE.Vector2[]) {
+    const H = 8.5;
+    const steel = 0x4f5a5c;
+    const dark = 0x384143;
+    // resample into ~6 m pieces
+    const pts: THREE.Vector2[] = [line[0].clone()];
+    for (let k = 1; k < line.length; k++) {
+      const a = line[k - 1];
+      const b = line[k];
+      const n = Math.max(1, Math.round(a.distanceTo(b) / 6));
+      for (let q = 1; q <= n; q++) pts.push(a.clone().lerp(b, q / n));
+    }
+    const nearCrossing = (x: number, z: number) => this.net.nodes.some((n) => n.edges.length > 2 && Math.hypot(n.x - x, n.z - z) < n.r + 5);
+    let s = 0;
+    let nextPillar = 6;
+    for (let k = 1; k < pts.length; k++) {
+      const a = pts[k - 1];
+      const b = pts[k];
+      const L = a.distanceTo(b);
+      const dx = (b.x - a.x) / L;
+      const dz = (b.y - a.y) / L;
+      const yaw = Math.atan2(dx, dz);
+      const mx = (a.x + b.x) / 2;
+      const mz = (a.y + b.y) / 2;
+      // right of the line
+      const rx = -dz;
+      const rz = dx;
+      this.staticM.box(8.6, 0.7, L + 0.25, mx, H, mz, steel, yaw);
+      for (const e of [-1, 1]) {
+        this.staticM.box(0.5, 1.8, L + 0.25, mx + rx * e * 4.3, H - 0.3, mz + rz * e * 4.3, dark, yaw);
+        for (const r of [1.2, 2.6]) this.staticM.box(0.15, 0.2, L + 0.25, mx + rx * e * r, H + 0.45, mz + rz * e * r, 0x9aa3ad, yaw);
+      }
+      while (nextPillar <= s + L) {
+        const t = (nextPillar - s) / L;
+        const px = a.x + (b.x - a.x) * t;
+        const pz = a.y + (b.y - a.y) * t;
+        nextPillar += 12;
+        if (nearCrossing(px, pz)) continue;
+        for (const e of [-1, 1]) {
+          const x = px + rx * e * 6.3;
+          const z = pz + rz * e * 6.3;
+          this.staticM.box(0.7, H - 0.4, 0.7, x, (H - 0.4) / 2, z, steel, yaw);
+          this.boxCollider(0.7, H - 0.4, 0.7, x, (H - 0.4) / 2, z, 'metal', undefined, yaw);
+        }
+        this.staticM.box(13.3, 0.6, 0.7, px, H - 0.6, pz, dark, yaw);
+      }
+      // a parked train of four cars on the first straight stretch
+      if (k > 3 && k < 15 && k % 3 === 0) {
+        this.staticM.box(3, 3.2, 14.2, mx - rx * 1.9, H + 2.2, mz - rz * 1.9, 0xc5cbd2, yaw);
+        this.staticM.box(3.05, 0.9, 13.6, mx - rx * 1.9, H + 2.6, mz - rz * 1.9, 0x2d3346, yaw);
+        this.staticM.box(3.06, 0.3, 14.2, mx - rx * 1.9, H + 1.5, mz - rz * 1.9, 0x7c3a8c, yaw);
+      }
+      s += L;
+    }
+  }
+
   private buildElevated(c: number) {
     const H = 8.5;
     const len = this.half * 2 + 30;

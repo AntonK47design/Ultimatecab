@@ -107,3 +107,69 @@ export const midtownNetwork: NetworkSpec = {
     { kind: 'site', at: [-215, 62] },
   ],
 };
+
+/** Closed rounded rectangle (half size h, corner radius r), clockwise on the map from (0, −h). */
+function roundedLoop(h: number, r: number, n = 8): [number, number][] {
+  const c = h - r;
+  const out: [number, number][] = [[0, -h]];
+  const corners: [number, number, number][] = [
+    [c, -c, -Math.PI / 2],
+    [c, c, 0],
+    [-c, c, Math.PI / 2],
+    [-c, -c, Math.PI],
+  ];
+  for (const [cx, cz, a0] of corners) out.push(...arc(cx, cz, r, a0, a0 + Math.PI / 2, n));
+  out.push([0, -h]);
+  return out;
+}
+
+const L = 175; // the loop
+/**
+ * Financial District: a wide loop road with the elevated railway on it runs round the old town;
+ * inside, crooked lanes meet at a six-way roundabout in front of the exchange, and only a few of them
+ * reach the loop. Outside the loop, a band of blocks out to the ring road.
+ * Fast the long way round, slow but short straight through.
+ */
+export const financeNetwork: NetworkSpec = {
+  strokes: [
+    // outer ring
+    { name: 'South St', pts: [[-E, -E], [E, -E]] },
+    { name: 'West St', pts: [[E, -E], [E, E]] },
+    { name: 'Battery Pl', pts: [[E, E], [-E, E]] },
+    { name: 'Pearl St', pts: [[-E, E], [-E, -E]] },
+    // the loop, 20 m wide, and the roads out to the ring (the tunnel gates sit at the middle of three sides)
+    { name: 'Exchange Loop', pts: roundedLoop(L, 70), width: 20 },
+    { name: 'Broad St', pts: [[0, -E], [0, -L]] },
+    { name: 'Broad St', pts: [[0, L], [0, E]] },
+    { name: 'Water St', pts: [[L, 0], [E, 0]] },
+    { name: 'Water St', pts: [[-E, 0], [-L, 0]] },
+    { name: 'Gold St', pts: [[-100, -E], [-100, -L]] },
+    { name: 'Gold St', pts: [[100, L], [100, E]] },
+    { name: 'Front St', pts: [[100, -E], [100, -L]] },
+    { name: 'Front St', pts: [[-100, L], [-100, E]] },
+    { name: 'Ann St', pts: [[L, -100], [E, -100]] },
+    { name: 'Ann St', pts: [[-E, 100], [-L, 100]] },
+    { name: 'John St', pts: [[L, 100], [E, 100]] },
+    { name: 'John St', pts: [[-E, -100], [-L, -100]] },
+    // inside: the old town
+    { name: 'Broadway', pts: [[0, -L], [-10, -90], [-30, 30], [-55, L]] },
+    { name: 'Wall St', pts: [[-L, -45], [-12, -70], [L, -100]] },
+    { name: 'Fulton St', pts: [[-95, -128], [-10, -130], [60, -140], [95, -136]] },
+    { name: 'William St', pts: [[-100, -L], [-85, -50], [-110, 60], [-120, 112]] },
+    { name: 'Nassau St', pts: [[100, -L], [95, -60], [75, 40], [100, 124]] },
+    { name: 'Beaver St', pts: [[-30, 30], [60, 50], [L, 40]] },
+    { name: 'Stone St', pts: [[-30, 30], [30, 105], [62, 132]] },
+    { name: 'Whitehall St', pts: [[-30, 30], [-92, 118]] },
+    { name: 'State St', pts: [[-30, 30], [-L, 0]] },
+    { name: 'Exchange Pl', pts: [[-22, -12], [80, -2]] },
+    { name: 'Maiden Ln', pts: [[-L, 100], [-60, 128], [20, 145], [L, 100]] },
+  ],
+  roundabouts: [[-30, 30]],
+  elevated: 'Exchange Loop',
+  tags: [
+    { kind: 'landmark', at: [35, -40] },
+    { kind: 'park', at: [215, 175] },
+    { kind: 'park', at: [-10, 95] },
+    { kind: 'plaza', at: [-215, -215] },
+  ],
+};

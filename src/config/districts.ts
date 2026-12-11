@@ -7,7 +7,7 @@
 import type { Wish } from './rules';
 import type { Surface } from '../world/physics';
 import type { NetworkSpec } from '../world/RoadNet';
-import { brooklynNetwork, midtownNetwork } from './networks';
+import { brooklynNetwork, financeNetwork, midtownNetwork } from './networks';
 
 export type DistrictId = 'midtown' | 'brooklyn' | 'bronx' | 'docks';
 /**
@@ -296,11 +296,12 @@ export const districts: District[] = [
     landmarkBlock: [5, 4],
     landmark: 'exchange',
     timesSquare: false,
-    elevatedAvenue: 4,
-    roundabouts: [[2, 2], [7, 3], [6, 8], [2, 7]],
-    roundCorners: 0.35,
-    overpasses: [{ node: [7, 6], axis: 'x' }, { node: [2, 4], axis: 'z' }, { node: [6, 2], axis: 'z' }],
-    medians: [{ road: 'z', k: 9, seg: 2 }, { road: 'x', k: 2, seg: 7 }, { road: 'x', k: 8, seg: 1 }, { road: 'z', k: 7, seg: 8 }],
+    elevatedAvenue: -1, // the elevated railway runs on the loop road (network)
+    network: financeNetwork,
+    roundabouts: [],
+    roundCorners: 0,
+    overpasses: [],
+    medians: [],
     glassColors: [0x6f9cc2, 0x5a8fa8, 0x86a9c9, 0x4f7f99, 0x8fb5c4],
     glassShare: 0.5,
     centreMinHeight: 34,

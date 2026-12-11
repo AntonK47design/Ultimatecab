@@ -52,6 +52,8 @@ export interface NetworkSpec {
   roundabouts: [number, number][];
   /** the block containing each point gets that kind (all others are lots) */
   tags: { kind: BlockKind; at: [number, number] }[];
+  /** name of the stroke an elevated railway runs above */
+  elevated?: string;
 }
 
 /** Points on a circular arc round (cx, cz), angles in radians (atan2(z, x)), n segments. */
@@ -280,6 +282,31 @@ export class RoadNet {
       for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + pts[k].distanceTo(pts[k - 1]));
       return { ...st, pts, cum, cuts: [] as { t: number; p: THREE.Vector2 }[] };
     });
+    // a loose end within 6 m of another road is pulled onto it (a T-junction, without exact numbers in the drawing)
+    for (const st of strokes) {
+      for (const end of [0, st.pts.length - 1]) {
+        const p = st.pts[end];
+        let best = 6;
+        let to: THREE.Vector2 | null = null;
+        for (const o of strokes) {
+          if (o === st) continue;
+          for (let k = 0; k < o.pts.length - 1; k++) {
+            const a = o.pts[k];
+            const ab = v2().subVectors(o.pts[k + 1], a);
+            const t = Math.max(0, Math.min(1, v2().subVectors(p, a).dot(ab) / ab.lengthSq()));
+            const q = a.clone().addScaledVector(ab, t);
+            const d = q.distanceTo(p);
+            if (d < best) {
+              best = d;
+              to = q;
+            }
+          }
+        }
+        if (to && best > 0.01) p.copy(to);
+      }
+      st.cum.length = 1;
+      for (let k = 1; k < st.pts.length; k++) st.cum.push(st.cum[k - 1] + st.pts[k].distanceTo(st.pts[k - 1]));
+    }
     const eps = 0.6;
     // crossings of every pair of segments (touching ends count: T-junctions)
     for (let i = 0; i < strokes.length; i++) {
