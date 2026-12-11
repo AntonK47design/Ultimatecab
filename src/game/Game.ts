@@ -207,7 +207,10 @@ export class Game {
     this.sightColumn = new LightColumn(this.scene, 0xffd84a, 4.5, 55);
 
     this.applyGarage();
-    if (!testTrack) this.buildDistrict(this.career.district);
+    if (!testTrack) {
+      this.buildDistrict(this.career.district);
+      this.taxi.reset(this.spawn, this.spawnYaw);
+    }
 
     this.cam = new FollowCamera(window.innerWidth / window.innerHeight, this.world);
     this.applyQuality();
@@ -312,6 +315,10 @@ export class Game {
     this.world.bodies.forEach((b) => this.keepBodies.add(b.handle));
 
     const city = (this.city = new City(this.world, this.scene, d, (x) => this.career.unlocked(x)));
+    // start on the open road lane nearest the usual spot (hand-drawn networks have no road there)
+    const s = city.rescue(cityConfig.spawnRoad.x, cityConfig.spawnRoad.z);
+    this.spawn = { x: s.x, y: 1.4, z: s.z };
+    this.spawnYaw = s.yaw;
     this.minimap?.setCity(city);
     const spots = {
       pigeons: city.parkSpots,
