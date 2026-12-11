@@ -211,6 +211,7 @@ export class Game {
 
     this.cam = new FollowCamera(window.innerWidth / window.innerHeight, this.world);
     this.applyQuality();
+    this.prewarm();
     this.touch = new TouchControls(this.input);
     this.hud = new Hud(() => this.togglePause());
     this.minimap = new Minimap(this.hud.root);
@@ -392,6 +393,7 @@ export class Game {
       this.teardownDistrict();
       this.buildDistrict(to);
       this.applyQuality();
+      this.prewarm();
       this.platform.message('in_game_loading_stopped');
       const entry = this.city!.portals.find((p) => p.to === from)!;
       const o = entry.out;
@@ -464,6 +466,7 @@ export class Game {
       this.teardownDistrict();
       this.buildDistrict(d);
       this.applyQuality();
+      this.prewarm();
       this.platform.message('in_game_loading_stopped');
       this.toMenu();
     }, 60);
@@ -764,6 +767,16 @@ export class Game {
     return Math.min(gameConfig.maxPixelRatio, qualityPixelRatio[settings.quality]);
   }
 
+  /**
+   * Compiles the shaders of everything in the scene now (in parallel where the browser can),
+   * including what is not on screen yet, like the near detail level of cars or a hidden passenger:
+   * otherwise each compiles the first time it comes into view and the game stutters.
+   */
+  private prewarm() {
+    this.lighting.update(0, this.taxi.position, this.taxi.forward);
+    this.renderer.compileAsync(this.scene, this.cam.camera).catch(() => undefined);
+  }
+
   private applyQuality() {
     this.pixelRatio = Math.min(window.devicePixelRatio, this.maxPixelRatio());
     this.renderer.setPixelRatio(this.pixelRatio);
@@ -981,6 +994,17 @@ export class Game {
     }
     this.hornWas = input.horn;
     if (this.traffic && this.city) this.traffic.step(dt, this.taxi.position, this.taxi.forward, this.city.cars.cars, this.peds?.onRoad);
+    // street lamps snap off when the taxi comes at them fast enough (before the solver can stop it)
+    const knocked = this.city ? this.city.props.knockLamps(this.taxi.position, this.taxi.velocity, rules.lampKnockSpeed, dt) : 0;
+    if (knocked > 0) {
+      // ploughing through costs some speed (the pole itself is light next to the car)
+      const v = this.taxi.body.linvel();
+      const k = rules.lampKnockKeep ** knocked;
+      this.taxi.body.setLinvel({ x: v.x * k, y: v.y, z: v.z * k }, true);
+      this.audio.impact('metal', 0.7);
+      this.cam.shake(3);
+      vibrate(25);
+    }
     this.world.step(this.events);
     this.simTime += dt;
     this.taxi.snapshot();
@@ -1089,13 +1113,16 @@ export class Game {
     if (!r) return;
     const fee = this.passengers!.crash();
     if (fee > 0) this.hud.popup(`−${money(fee)}`, this.taxi.renderPos, 'bad');
-    this.passengers!.disturb(dv * rules.grandpaCrash);
-    const lost = this.passengers!.damageCake(dv * rules.cakeDamagePerDeltaV);
-    if (lost > 0) {
+    // light knocks barely matter, real crashes a lot (square of the impact above the soft limit)
+    const sev = Math.max(0, dv - rules.crashSoftDeltaV) ** 2;
+    this.passengers!.disturb(sev * rules.grandpaCrash);
+    const lost = this.passengers!.damageCake(Math.min(1, sev * rules.cakeCrashDamage));
+    if (lost > 0.04) {
       this.sfx.cakeSplat();
       this.say('ohno', r);
       if (r.cakeHealth <= 0.05) this.hud.toast(t('cakeRuined'), 'bad');
-    } else this.say(r.wish === 'party' ? 'whee' : 'scream', r);
+    } else if (lost > 0) this.sfx.cakeSplat();
+    else this.say(r.wish === 'party' ? 'whee' : 'scream', r);
   }
 
   private onLanding(verticalSpeed: number, airTime: number) {

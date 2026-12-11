@@ -101,6 +101,8 @@ export class City {
         tagCollider(c, { material: mat });
       },
       piece: (w, h, dd, x, y, z, color, yaw, pitch, roll) => this.piece(w, h, dd, x, y, z, color, yaw, pitch, roll),
+      lamp: (style, x, y, z, rotY) => this.props.lamp(style, x, y, z, rotY),
+      mast: (kind, x, y, z, rotY) => this.props.mast(kind, x, y, z, rotY),
       half: this.half,
       ring: this.half + 2,
     });
@@ -173,7 +175,7 @@ export class City {
       m,
       new THREE.Matrix4().compose(new THREE.Vector3(0, height + 0.01, -hl + 0.2), new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.atan2(height, length), 0, 0)), new THREE.Vector3(1, 1, 1)),
     );
-    this.staticM.add(new THREE.BoxGeometry(width, 0.05, 0.4), palette.accent, lip);
+    this.staticM.addBox(width, 0.05, 0.4, palette.accent, lip);
     const body = this.staticBody(x, y0, z, rotY);
     const flat = new Float32Array(pts.flatMap((p) => [p.x, p.y, p.z]));
     const c = this.world.createCollider(RAPIER.ColliderDesc.convexHull(flat)!.setCollisionGroups(GROUP_STATIC).setFriction(0.7), body);
@@ -710,12 +712,7 @@ export class City {
       const sx = x - dx * (clear + 3) + rx * 8.6;
       const sz = z - dz * (clear + 3) + rz * 8.6;
       const sy = cfg.sidewalkHeight;
-      S.add(new THREE.CylinderGeometry(0.05, 0.05, 2.4, 6), 0x8a939c, at(sx, sy + 1.2, sz));
-      const face = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, Math.atan2(dx, dz), 0, 'YXZ'));
-      S.add(new THREE.CylinderGeometry(0.4, 0.4, 0.05, 16), 0x2f6fc8, new THREE.Matrix4().compose(new THREE.Vector3(sx, sy + 2.5, sz), face, new THREE.Vector3(1, 1, 1)));
-      S.add(new THREE.TorusGeometry(0.24, 0.04, 4, 12, Math.PI * 1.5), 0xffffff, new THREE.Matrix4().compose(new THREE.Vector3(sx - dx * 0.035, sy + 2.5, sz - dz * 0.035), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(dx, dz)), new THREE.Vector3(1, 1, 1)));
-      const pole = this.world.createCollider(RAPIER.ColliderDesc.cylinder(1.2, 0.08).setCollisionGroups(GROUP_STATIC), this.staticBody(sx, sy + 1.2, sz));
-      tagCollider(pole, { material: 'metal' });
+      this.props.mast('roundsign', sx, sy, sz, Math.atan2(dx, dz));
     }
   }
 
@@ -1062,7 +1059,7 @@ export class City {
   /** Rotated piece for the static layer: size, centre, yaw then pitch/roll. */
   private piece(w: number, h: number, d: number, x: number, y: number, z: number, color: number, yaw = 0, pitch = 0, roll = 0) {
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, roll, 'YXZ'));
-    this.staticM.add(new THREE.BoxGeometry(w, h, d), color, new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1)));
+    this.staticM.addBox(w, h, d, color, new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(1, 1, 1)));
   }
 
   private container(x: number, y: number, z: number, rotY: number) {

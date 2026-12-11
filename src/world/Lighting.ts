@@ -43,34 +43,46 @@ export class Lighting {
     scene.add(this.sun, this.sun.target);
   }
 
-  /** quality steps taken back because the frame rate stayed low (reset when the player picks a quality) */
+  /** extra halvings of the shadow map taken at run time (never down to off: see degrade) */
   private dropped = 0;
   private quality: Quality = 'high';
+  /** at the last step the shadow map is only redrawn every other frame */
+  private everyOther = false;
+  private frameNo = 0;
 
   setQuality(q: Quality) {
     this.quality = q;
     this.dropped = 0;
+    this.everyOther = false;
     this.apply();
   }
 
   /**
-   * One step cheaper shadows (high → medium → off). Called when the frame rate stays low
-   * although the resolution is already at its minimum. Returns false if there is nothing left to drop.
+   * Cheaper shadows when the frame rate stays low although the resolution is already at its
+   * minimum: a smaller shadow map (2048 → 1024 → 512), then redrawn only every other frame.
+   * Shadows are never switched off while driving: that would recompile every shader at once,
+   * which freezes a phone or tablet for seconds. Returns false if there is nothing left to drop.
    */
   degrade(): boolean {
     if (!this.enabled) return false;
-    this.dropped++;
-    this.apply();
+    if (this.sun.shadow.mapSize.x > 512) {
+      this.dropped++;
+      this.apply();
+      return true;
+    }
+    if (this.everyOther) return false;
+    this.everyOther = true;
     return true;
   }
 
   private apply() {
-    const order: Quality[] = ['low', 'medium', 'high'];
-    const q = order[Math.max(0, order.indexOf(this.quality) - this.dropped)];
-    const size = cfg.shadowMapSize[q] ?? 0;
-    const half = cfg.shadowHalfSize[q] ?? 40;
+    const base = cfg.shadowMapSize[this.quality] ?? 0;
+    const size = base > 0 ? Math.max(512, base >> this.dropped) : 0;
+    const half = cfg.shadowHalfSize[this.quality] ?? 40;
+    const was = this.enabled;
     this.enabled = size > 0;
     this.renderer.shadowMap.enabled = this.enabled;
+    this.renderer.shadowMap.autoUpdate = true;
     this.sun.castShadow = this.enabled;
     const s = this.sun.shadow;
     if (this.enabled) {
@@ -88,11 +100,13 @@ export class Lighting {
       c.far = cfg.sunDistance * 2;
       c.updateProjectionMatrix();
     }
-    // materials compiled with/without shadow code must recompile
-    this.scene.traverse((o) => {
-      const m = (o as THREE.Mesh).material;
-      if (m) for (const mm of Array.isArray(m) ? m : [m]) mm.needsUpdate = true;
-    });
+    // materials compiled with/without shadow code must recompile (only when that changed)
+    if (was !== this.enabled) {
+      this.scene.traverse((o) => {
+        const m = (o as THREE.Mesh).material;
+        if (m) for (const mm of Array.isArray(m) ? m : [m]) mm.needsUpdate = true;
+      });
+    }
     this.scanT = 0;
   }
 
@@ -107,6 +121,10 @@ export class Lighting {
       this.scan();
     }
     if (!this.enabled) return;
+    if (this.everyOther) {
+      this.renderer.shadowMap.autoUpdate = false;
+      this.renderer.shadowMap.needsUpdate = (this.frameNo++ & 1) === 0;
+    }
     const half = this.sun.shadow.camera.right;
     this.center.set(focus.x + look.x * half * cfg.lead, 0, focus.z + look.z * half * cfg.lead);
     // snap the box to whole texels in light space, so edges stay still while it moves

@@ -16,6 +16,9 @@
 * { box-sizing: border-box; }
 html, body {
   margin: 0;
+  /* iOS Safari enlarges fixed-size text in landscape (garage headings came out huge) */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   height: 100%;
   overflow: hidden;
   background: linear-gradient(to bottom, var(--sky-top) 0%, var(--sky-bottom) 60%);
