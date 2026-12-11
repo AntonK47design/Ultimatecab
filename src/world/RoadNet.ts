@@ -262,8 +262,8 @@ export class RoadNet {
         for (const b of es) {
           if (a === b) continue;
           const sin = Math.abs(a.d.x * b.d.y - a.d.y * b.d.x);
-          if (sin < 0.2) continue; // straight on
           const cos = a.d.dot(b.d);
+          if (sin < 0.2 || cos < -0.85) continue; // the same road carrying on (straight or with a slight bend)
           r = Math.max(r, b.e.width / 2 / sin + (a.e.width / 2) * Math.abs(cos / sin));
         }
       }

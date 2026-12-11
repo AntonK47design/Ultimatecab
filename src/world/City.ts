@@ -390,7 +390,8 @@ export class City {
     } else if (kind !== 'lot') {
       if (big) this.buildPlaza(c.x, c.y);
       else this.scatterTrees(inner, 0, Math.floor(Math.abs(areaOf(inner)) / 260));
-    } else this.polyLot(inner, c);
+    } else if (Math.abs(areaOf(inner)) < 450) this.scatterTrees(inner, 0, 2); // a sliver between roads: a green corner
+    else this.polyLot(inner, c);
     this.polyEdges(b, c, isPark || kind === 'yard');
   }
 

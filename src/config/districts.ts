@@ -7,7 +7,7 @@
 import type { Wish } from './rules';
 import type { Surface } from '../world/physics';
 import type { NetworkSpec } from '../world/RoadNet';
-import { brooklynNetwork } from './networks';
+import { brooklynNetwork, midtownNetwork } from './networks';
 
 export type DistrictId = 'midtown' | 'brooklyn' | 'bronx' | 'docks';
 /**
@@ -151,10 +151,11 @@ export const districts: District[] = [
     landmark: 'artDeco',
     timesSquare: true,
     elevatedAvenue: -1,
-    roundabouts: [[2, 3], [7, 2], [8, 7], [2, 7], [5, 8]],
-    roundCorners: 0.35,
-    overpasses: [{ node: [3, 5], axis: 'z' }, { node: [7, 4], axis: 'x' }],
-    medians: [{ road: 'z', k: 6, seg: 0 }, { road: 'x', k: 1, seg: 2 }, { road: 'z', k: 8, seg: 4 }, { road: 'x', k: 8, seg: 6 }],
+    network: midtownNetwork,
+    roundabouts: [],
+    roundCorners: 0,
+    overpasses: [],
+    medians: [],
     glassColors: [],
     glassShare: 0,
     centreMinHeight: 26,

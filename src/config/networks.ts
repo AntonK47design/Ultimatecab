@@ -1,4 +1,4 @@
-import type { NetworkSpec } from '../world/RoadNet';
+import type { NetworkSpec, Stroke } from '../world/RoadNet';
 import { arc } from '../world/RoadNet';
 
 /**
@@ -54,5 +54,56 @@ export const brooklynNetwork: NetworkSpec = {
     { kind: 'plaza', at: [-60, -120] },
     { kind: 'plaza', at: [40, 90] },
     { kind: 'site', at: [120, -160] },
+  ],
+};
+
+const ord = (n: number) => `${n}${n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th'}`;
+const S = E / 6; // Midtown street spacing (13 streets, ring included)
+
+/** A street at z from x0 to x1. */
+const street = (name: string, z: number, x0: number, x1: number): Stroke => ({ name, pts: [[x0, z], [x1, z]] });
+
+/**
+ * Midtown: Manhattan proportions – avenues far apart, streets close together (fast up and down,
+ * slow across) – with Broadway cutting diagonally through Times Square, where the two wedges between
+ * Broadway and 7th Ave are plazas (the bow tie). A park in the north-east crossed by two
+ * transverse roads, and one double-depth block for the Art Deco tower.
+ */
+const midtownStreets = (): Stroke[] => {
+  const out: Stroke[] = [];
+  for (let k = -5; k <= 5; k++) {
+    const z = k * S;
+    const name = `${ord(60 - 3 * (k + 6))} St`;
+    if (k === -5 || k === -3) out.push(street(name, z, -E, 90), street(name, z, 180, E)); // ends at the park
+    else if (k === 3) out.push(street(name, z, -E, -90), street(name, z, 0, E)); // the tower's double block
+    else out.push(street(name, z, -E, E));
+  }
+  return out;
+};
+
+export const midtownNetwork: NetworkSpec = {
+  strokes: [
+    { name: '60th St', pts: [[-E, -E], [E, -E]] },
+    { name: 'Lexington Ave', pts: [[E, -E], [E, E]] },
+    { name: '24th St', pts: [[E, E], [-E, E]] },
+    { name: '12th Ave', pts: [[-E, E], [-E, -E]] },
+    { name: '10th Ave', pts: [[-180, -E], [-180, E]] },
+    { name: '8th Ave', pts: [[-90, -E], [-90, E]] },
+    { name: '7th Ave', pts: [[0, -E], [0, E]] },
+    { name: '5th Ave', pts: [[90, -E], [90, E]] },
+    { name: 'Park Ave', pts: [[180, -E], [180, E]] },
+    ...midtownStreets(),
+    // through crossings only (every second street, at the avenues), so no crossing sits too close to another
+    { name: 'Broadway', pts: [[-180, -4 * S], [180, 4 * S]] },
+  ],
+  roundabouts: [],
+  tags: [
+    { kind: 'plaza', at: [-10, -25] },
+    { kind: 'plaza', at: [10, 25] },
+    { kind: 'park', at: [135, -230] },
+    { kind: 'park', at: [135, -125] },
+    { kind: 'park', at: [135, -60] },
+    { kind: 'landmark', at: [-45, 125] },
+    { kind: 'site', at: [-215, 62] },
   ],
 };
