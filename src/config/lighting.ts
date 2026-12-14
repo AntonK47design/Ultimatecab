@@ -16,8 +16,8 @@ export const lightingConfig = {
   /** share of the sunlight a shadow takes away (1 = full): soft, readable shade, the city keeps its colours */
   shadowStrength: 0.6,
   sunDistance: 120,
-  /** shadow map size per quality; 0 = no shadows */
-  shadowMapSize: { low: 0, medium: 1024, high: 2048 } as Record<string, number>,
+  /** shadow map size per quality; 0 = no shadows (medium is the phone / tablet default) */
+  shadowMapSize: { low: 0, medium: 0, high: 2048 } as Record<string, number>,
   /** half width of the shadowed square around the taxi (m) */
   shadowHalfSize: { low: 40, medium: 42, high: 60 } as Record<string, number>,
   /** share of the half size the box is pushed ahead of the taxi, where the camera looks */

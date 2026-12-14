@@ -12,7 +12,16 @@ export interface GameSettings {
 }
 
 /** Game settings other than audio (audio volumes live in AudioEngine). Filled from the save at startup. */
-export const settings: GameSettings = { roundMinutes: 1, vibration: true, quality: (navigator.hardwareConcurrency ?? 8) <= 2 ? 'medium' : 'high' };
+/**
+ * Phones and tablets (iPads report themselves as a Mac with touch): their GPUs fill a retina
+ * screen plus a shadow map far slower than a desktop, so they start on medium (no shadows).
+ */
+export const isMobileDevice =
+  /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
+  (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent)) ||
+  (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches);
+
+export const settings: GameSettings = { roundMinutes: 1, vibration: true, quality: isMobileDevice || (navigator.hardwareConcurrency ?? 8) <= 2 ? 'medium' : 'high' };
 
 /** Apply saved settings (called once after the save is loaded). */
 export function loadSettings() {
@@ -33,4 +42,4 @@ export function vibrate(pattern: number | number[]) {
 }
 
 /** Max device pixel ratio per quality level. */
-export const qualityPixelRatio: Record<Quality, number> = { low: 1, medium: 1.75, high: 2 };
+export const qualityPixelRatio: Record<Quality, number> = { low: 1, medium: 1.5, high: 2 };
