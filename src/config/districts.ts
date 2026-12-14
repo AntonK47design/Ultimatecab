@@ -6,6 +6,8 @@
  */
 import type { Wish } from './rules';
 import type { Surface } from '../world/physics';
+import type { NetworkSpec } from '../world/RoadNet';
+import { brooklynNetwork, docksNetwork, financeNetwork, midtownNetwork } from './networks';
 
 export type DistrictId = 'midtown' | 'brooklyn' | 'bronx' | 'docks';
 /**
@@ -72,10 +74,19 @@ export interface District {
   timesSquare: boolean;
   /** elevated train on this avenue (road index), -1 = none */
   elevatedAvenue: number;
+  /** a hand-drawn road network instead of the grid (grid-only lists below are then unused) */
+  network?: NetworkSpec;
   /** roundabouts in place of these crossings (road node i, j; rules in world/RoadFeatures.ts) */
   roundabouts: [number, number][];
   /** share of the other crossings whose block corners are rounded (0..1) */
   roundCorners: number;
+  /** overpasses: the road along `axis` climbs over this crossing, the cross road runs under it */
+  overpasses: { node: [number, number]; axis: 'x' | 'z' }[];
+  /**
+   * medians: an island with trees on the road along `road` ('x' = a street, 'z' = an avenue) with
+   * index k, between crossings seg and seg + 1; both directions swing round it
+   */
+  medians: { road: 'x' | 'z'; k: number; seg: number }[];
   /** glass towers: their colours (drawn with a shiny curtain-wall texture) and share of buildings */
   glassColors: number[];
   glassShare: number;
@@ -140,8 +151,11 @@ export const districts: District[] = [
     landmark: 'artDeco',
     timesSquare: true,
     elevatedAvenue: -1,
-    roundabouts: [[2, 3], [7, 2], [8, 7], [2, 7], [5, 8]],
-    roundCorners: 0.18,
+    network: midtownNetwork,
+    roundabouts: [],
+    roundCorners: 0,
+    overpasses: [],
+    medians: [],
     glassColors: [],
     glassShare: 0,
     centreMinHeight: 26,
@@ -186,8 +200,11 @@ export const districts: District[] = [
     landmark: 'bridgeTower',
     timesSquare: false,
     elevatedAvenue: -1,
-    roundabouts: [[2, 4], [8, 2], [7, 7], [3, 8]],
-    roundCorners: 0.18,
+    network: brooklynNetwork,
+    roundabouts: [],
+    roundCorners: 0,
+    overpasses: [],
+    medians: [],
     glassColors: [],
     glassShare: 0,
     centreMinHeight: 11,
@@ -232,8 +249,11 @@ export const districts: District[] = [
     landmark: 'gantry',
     timesSquare: false,
     elevatedAvenue: -1,
-    roundabouts: [[3, 3], [8, 4], [3, 7], [7, 8]],
-    roundCorners: 0.18,
+    network: docksNetwork,
+    roundabouts: [],
+    roundCorners: 0,
+    overpasses: [],
+    medians: [],
     glassColors: [],
     glassShare: 0,
     centreMinHeight: 11,
@@ -277,9 +297,12 @@ export const districts: District[] = [
     landmarkBlock: [5, 4],
     landmark: 'exchange',
     timesSquare: false,
-    elevatedAvenue: 4,
-    roundabouts: [[2, 2], [7, 3], [6, 8], [2, 7]],
-    roundCorners: 0.18,
+    elevatedAvenue: -1, // the elevated railway runs on the loop road (network)
+    network: financeNetwork,
+    roundabouts: [],
+    roundCorners: 0,
+    overpasses: [],
+    medians: [],
     glassColors: [0x6f9cc2, 0x5a8fa8, 0x86a9c9, 0x4f7f99, 0x8fb5c4],
     glassShare: 0.5,
     centreMinHeight: 34,

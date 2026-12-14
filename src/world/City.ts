@@ -4,6 +4,7 @@ import { rules } from '../config/rules';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import { cityConfig as cfg, cityPitch as P } from '../config/city';
 import { palette } from '../config/palette';
+import { trafficConfig } from '../config/traffic';
 import { facadeMaterial, glassMaterial } from './facadeTex';
 import { Merger, rng } from './Merger';
 import { ParkedCars } from './ParkedCars';
@@ -13,9 +14,24 @@ import { decorConfig } from '../config/decor';
 import { dname } from '../ui/i18n';
 import { GROUP_STATIC, tagCollider, type ImpactMaterial, type Surface } from './physics';
 import { Props } from './Props';
-import { RoadLayout, roundaboutConfig as RB } from './RoadFeatures';
+import { bendConfig, bump, overpassConfig as OP, overpassProfile, RoadLayout, roundaboutConfig as RB, type Overpass, type RoadSeg } from './RoadFeatures';
+import { insetPolygon, RoadNet, type NetBlock, type NetEdge, type NetNode } from './RoadNet';
+
+/** Water inside the city: quay walk width, water level, bed, bascule gap and leaf height, pier kicker height (m). */
+const WATER = { quay: 2.5, level: -1.1, bed: -3, gap: 9, leaf: 2.2, kicker: 1.7 };
 import { districts, type District, type DistrictId } from '../config/districts';
 
+
+function pointInPoly(poly: THREE.Vector2[], x: number, z: number) {
+  let r = false;
+  for (let k = 0, j = poly.length - 1; k < poly.length; j = k++) {
+    const a = poly[k];
+    const b = poly[j];
+    if (a.y > z !== b.y > z && x < ((b.x - a.x) * (z - a.y)) / (b.y - a.y) + a.x) r = !r;
+  }
+  return r;
+}
+const areaOf = (poly: THREE.Vector2[]) => poly.reduce((s, p, k) => s + p.x * poly[(k + 1) % poly.length].y - poly[(k + 1) % poly.length].x * p.y, 0) / 2;
 
 const has = (list: [number, number][], i: number, j: number) => list.some(([a, b]) => a === i && b === j);
 
@@ -37,6 +53,9 @@ export class City {
   readonly props: Props;
   readonly cars: ParkedCars;
   readonly half: number; // half size of the drivable area
+  /** water outlines inside the city (x, z), and the gaps of raised bascule bridges */
+  readonly waterHoles: THREE.Vector2[][] = [];
+  readonly basculeGaps: THREE.Vector2[][] = [];
   readonly decor: CityDecor;
   /** centre of the Times-Square crossing */
   readonly timesSquare: THREE.Vector3;
@@ -54,6 +73,8 @@ export class City {
   readonly landmarkPos: THREE.Vector3;
   /** roundabouts and rounded corners of this district */
   readonly roads: RoadLayout;
+  /** the road network: traffic, pedestrians and the minimap run on it */
+  readonly net: RoadNet;
   private staticM = new Merger('none', cfg.chunkSize);
   private buildingM = new Merger('facade', cfg.chunkSize);
   /** shiny curtain-wall towers (Financial District) */
@@ -95,14 +116,19 @@ export class City {
     this.decor.extraUpdate = (dt) => this.dress.update(dt);
     const [ti, tj] = decorConfig.timesSquare;
     this.timesSquare = new THREE.Vector3(this.roadCoord(ti), 0, this.roadCoord(tj));
-    this.landmarkPos = new THREE.Vector3(this.blockCenter(d.landmarkBlock[0]), 0, this.blockCenter(d.landmarkBlock[1]));
     this.roads = new RoadLayout(d);
+    this.net = d.network ? RoadNet.fromSpec(d.network) : RoadNet.grid(d, this.roads);
+    const centreOf = (b: NetBlock) => b.poly.reduce((c, p) => c.add(new THREE.Vector3(p.x, 0, p.y)), new THREE.Vector3()).divideScalar(b.poly.length);
+    const landmark = this.net.blocks.find((b) => b.kind === 'landmark');
+    this.landmarkPos = d.network && landmark ? centreOf(landmark) : new THREE.Vector3(this.blockCenter(d.landmarkBlock[0]), 0, this.blockCenter(d.landmarkBlock[1]));
     this.build();
     const bc = (b: [number, number]) => new THREE.Vector3(this.blockCenter(b[0]), 0, this.blockCenter(b[1]));
     const R = rules.touristRadius;
     this.sights.push({ pos: this.landmarkPos.clone(), radius: R });
-    for (const b of d.plazaBlocks) this.sights.push({ pos: bc(b), radius: R });
-    if (d.parkBlocks.length) {
+    if (d.network) {
+      for (const b of this.net.blocks) if (b.kind === 'plaza' || b.kind === 'park') this.sights.push({ pos: centreOf(b), radius: b.kind === 'park' ? R * 1.6 : R });
+    } else for (const b of d.plazaBlocks) this.sights.push({ pos: bc(b), radius: R });
+    if (!d.network && d.parkBlocks.length) {
       const c = new THREE.Vector3();
       for (const b of d.parkBlocks) c.add(bc(b));
       this.sights.push({ pos: c.divideScalar(d.parkBlocks.length), radius: d.parkBlocks.length > 1 ? R * 1.6 : R });
@@ -219,96 +245,87 @@ export class City {
 
   // ---------------------------------------------------------------- layout
   private build() {
-    const n = cfg.blocks;
     const half = this.half;
-    const sw = cfg.sidewalkWidth;
-    const sh = cfg.sidewalkHeight;
-    const B = cfg.blockSize;
 
     // ground (the district's road surface) – covers city plus backdrop ring
     const G = half * 2 + 120;
     const flat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
-    this.scene.add(this.dress.ground(G));
-    this.boxCollider(G, 1, G, 0, -0.5, 0, 'concrete', this.district.road);
+    // water inside the city (canals, basins): holes in the ground behind a quay walk, and the gap of a raised bascule bridge
+    const net0 = this.net;
+    for (const b of net0.blocks) if (b.kind === 'water') this.waterHoles.push(insetPolygon(b.poly, WATER.quay));
+    for (const e of net0.edges) if (e.closed) this.basculeGaps.push(this.basculeGap(e));
+    const holes = [...this.waterHoles, ...this.basculeGaps];
+    this.scene.add(this.dress.ground(G, holes));
+    if (holes.length) this.groundWithHoles(G, holes);
+    else this.boxCollider(G, 1, G, 0, -0.5, 0, 'concrete', this.district.road);
 
-    // road markings: dashed centre lines and crosswalks
-    for (let k = 0; k <= n; k++) {
-      const c = this.roadCoord(k);
-      for (let i = 0; i < n; i++) {
-        const a = this.roadCoord(i) + cfg.roadWidth / 2 + 4;
-        const b = this.roadCoord(i + 1) - cfg.roadWidth / 2 - 4;
-        for (let t = a; t < b; t += 6) {
-          this.staticM.box(0.2, 0.02, 3, c, 0.01, t + 1.5, palette.line);
-          this.staticM.box(3, 0.02, 0.2, t + 1.5, 0.01, c, palette.line);
+    // road markings: dashed centre lines and crosswalks, along every road of the network
+    const net = this.net;
+    const pt = new THREE.Vector2();
+    const dir = new THREE.Vector2();
+    for (const e of net.edges) {
+      const s0 = net.nodes[e.a].r;
+      const s1 = e.len - net.nodes[e.b].r;
+      if (!e.median) {
+        for (let t = s0 + 4; t < s1 - 4; t += 6) {
+          net.at(e, t + 1.5, pt, dir);
+          this.staticM.box(0.2, 0.02, 3, pt.x, 0.01, pt.y, palette.line, Math.atan2(dir.x, dir.y));
         }
       }
-      // crosswalk stripes on every approach to the intersections
-      for (let j = 0; j <= n; j++) {
-        const o = this.roadCoord(j);
-        for (let s = -5; s <= 5; s += 1.4) {
-          for (const side of [-1, 1]) {
-            const d = cfg.roadWidth / 2 + 1.4;
-            this.staticM.box(0.7, 0.02, 2.2, c + s, 0.012, o + side * d, palette.line);
-            this.staticM.box(2.2, 0.02, 0.7, o + side * d, 0.012, c + s, palette.line);
-          }
-        }
+      // crosswalk stripes across both ends
+      for (const end of [s0 + 1.4, s1 - 1.4]) {
+        net.at(e, end, pt, dir);
+        const hw = e.width / 2 - 2;
+        for (let l = -hw; l <= hw + 0.01; l += (2 * hw) / Math.round((2 * hw) / 1.4)) this.staticM.box(0.7, 0.02, 2.2, pt.x - dir.y * l, 0.012, pt.y + dir.x * l, palette.line, Math.atan2(dir.x, dir.y));
       }
     }
+
+    // medians
+    for (const m of this.roads.medians) this.buildMedian(m);
 
     // blocks
-    for (let i = 0; i < n; i++) {
-      for (let j = 0; j < n; j++) {
-        const cx = this.blockCenter(i);
-        const cz = this.blockCenter(j);
-        const D = this.district;
-        const isPark = has(D.parkBlocks, i, j);
-        const isPlaza = has(D.plazaBlocks, i, j);
-        const isSite = has(D.constructionBlocks, i, j);
-        const isYard = has(D.yardBlocks, i, j);
-        const surface: Surface = isPark ? 'grass' : 'cobble';
-        const slabColor = isPark ? palette.grass : isPlaza ? 0xcbbba5 : isYard ? 0x9a948c : 0xb9b2aa;
-        if (isPark || isPlaza) this.parkSpots.push(new THREE.Vector3(cx, 0, cz));
-        if (isSite || isYard) this.constructionSpots.push(new THREE.Vector3(cx, 0, cz));
-        // sidewalk slab = curb (rounded corners at some crossings)
-        const corners = this.roads.blockCorners(i, j);
-        if (corners.some((r) => r > 0)) this.roundedSlab(cx, cz, corners, slabColor, surface);
-        else this.staticM.box(B, sh, B, cx, sh / 2, cz, slabColor);
-        if (isPark) {
-          // paved rim around the park
-          for (const [w, d, ox, oz] of [[B, sw, 0, -(B - sw) / 2], [B, sw, 0, (B - sw) / 2], [sw, B, -(B - sw) / 2, 0], [sw, B, (B - sw) / 2, 0]]) {
-            this.staticM.box(w, 0.02, d, cx + ox, sh + 0.01, cz + oz, 0xb9b2aa);
-          }
-        }
-        if (!corners.some((r) => r > 0)) this.boxCollider(B, sh, B, cx, sh / 2, cz, 'concrete', surface);
+    let hole = 0;
+    for (const b of net.blocks) {
+      if (b.cell) this.gridBlock(b.cell[0], b.cell[1]);
+      else if (b.kind === 'water') this.waterBlock(b, this.waterHoles[hole++]);
+      else this.polyBlock(b);
+    }
+    for (const e of net.edges) if (e.closed) this.buildBascule(e);
+    for (const n of net.nodes) if (n.kind === 'end' && this.waterHoles.length) this.pierRamp(n);
 
-        if (isPark) this.buildPark(cx, cz);
-        else if (isPlaza) this.buildPlaza(cx, cz);
-        else if (isSite) this.buildSite(cx, cz);
-        else if (isYard) this.buildYard(cx, cz);
-        else if (i === D.landmarkBlock[0] && j === D.landmarkBlock[1]) this.buildLandmark(cx, cz);
-        else this.buildLot(cx, cz);
-
-        this.addSpawnPoints(i, j, cx, cz);
-        this.addStreetFurniture(cx, cz, isPark);
-        if (!isPark && !isYard) this.addStreetTrees(cx, cz);
-      }
+    for (const n of this.net.nodes) {
+      if (n.kind !== 'roundabout') continue;
+      // entry directions: a car arrives against the direction each road leaves the node in
+      const entries = n.edges.map((id) => {
+        const e = this.net.edges[id];
+        const q = e.a === n.id ? e.pts[1] : e.pts[e.pts.length - 2];
+        const l = Math.hypot(q.x - n.x, q.y - n.z);
+        return [(n.x - q.x) / l, (n.z - q.y) / l] as [number, number];
+      });
+      this.buildRoundabout(n.x, n.z, entries, n.r);
+    }
+    for (const o of this.roads.overpasses) this.buildOverpass(o);
+    // no passengers on the sidewalks along a ramp: the taxi cannot reach the curb there
+    for (let k = this.spawnPoints.length - 1; k >= 0; k--) {
+      const sp = this.spawnPoints[k].pos;
+      if (this.roads.onOverpass(sp.x - this.spawnPoints[k].out.x * 3.2, sp.z - this.spawnPoints[k].out.z * 3.2)) this.spawnPoints.splice(k, 1);
     }
 
-    for (const [i, j] of this.roads.roundabouts) this.buildRoundabout(this.roadCoord(i), this.roadCoord(j));
-
     // parked cars along the curbs
-    for (let k = 0; k <= n; k++) {
-      const c = this.roadCoord(k);
-      for (let i = 0; i < n; i++) {
-        const a = this.roadCoord(i) + cfg.roadWidth / 2 + 7;
-        const b = this.roadCoord(i + 1) - cfg.roadWidth / 2 - 7;
-        for (let t = a; t < b; t += 6.5) {
-          for (const side of [-1, 1]) {
-            const off = side * (cfg.roadWidth / 2 - 1.15);
-            const pc = this.district.parkedCarChance;
-            if (this.rand() < pc && k !== this.district.elevatedAvenue) this.cars.add(c + off, t, side > 0 ? Math.PI : 0, this.rand());
-            if (this.rand() < pc) this.cars.add(t, c + off, side > 0 ? Math.PI / 2 : -Math.PI / 2, this.rand());
-          }
+    const pc = this.district.parkedCarChance;
+    const ea = this.district.elevatedAvenue;
+    for (const e of net.edges) {
+      if (e.median || e.width > cfg.roadWidth || e.closed || net.nodes[e.a].kind === 'end' || net.nodes[e.b].kind === 'end') continue; // no parking on islands' roads, expressways, bridges up or piers
+      const s1 = e.len - net.nodes[e.b].r - 7;
+      for (let t = net.nodes[e.a].r + 7; t < s1; t += 6.5) {
+        net.at(e, t, pt, dir);
+        if (ea >= 0 && Math.abs(dir.x) < 0.1 && Math.abs(pt.x - this.roadCoord(ea)) < 1) continue; // under the elevated railway
+        for (const side of [-1, 1]) {
+          const off = side * (e.width / 2 - 1.15);
+          const x = pt.x - dir.y * off;
+          const z = pt.y + dir.x * off;
+          if (this.waterHoles.length && this.inWater(x - dir.y * side * 6, z + dir.x * side * 6)) continue; // not along a quay
+          if (this.rand() < pc && !this.roads.onOverpass(x, z)) this.cars.add(x, z, Math.atan2(dir.x, dir.y) + (side > 0 ? 0 : Math.PI), this.rand());
         }
       }
     }
@@ -328,9 +345,13 @@ export class City {
       this.boxCollider(w, 30, d, x, 15, z, 'concrete');
     }
 
-    this.dress.centre();
+    this.dress.centre(this.district.network ? 34 : 44);
     this.dress.waterfront();
-    if (this.district.elevatedAvenue >= 0) this.buildElevated(this.roadCoord(this.district.elevatedAvenue));
+    const el = this.district.network?.elevated;
+    if (el) {
+      const st = this.district.network!.strokes.find((x) => x.name === el);
+      if (st) this.buildElevatedAlong(st.pts.map(([x, z]) => new THREE.Vector2(x, z)));
+    } else if (this.district.elevatedAvenue >= 0) this.buildElevated(this.roadCoord(this.district.elevatedAvenue));
 
     // tunnel gates to the other districts at the ends of the middle avenue / street (north, east, west)
     const sides: [number, number][] = [[0, -1], [1, 0], [-1, 0]];
@@ -345,6 +366,518 @@ export class City {
     this.scene.add(this.glassM.buildChunks(glassMaterial(palette.skyTop, palette.skyBottom)));
     this.scene.add(this.glowM.buildChunks(new THREE.MeshBasicMaterial({ vertexColors: true })));
     this.cars.finish();
+  }
+
+  // ------------------------------------------------------------ polygon blocks
+  /** Flat solid from a ground outline (any simple polygon): mesh and a trimesh collider. */
+  private slab(poly: THREE.Vector2[], y0: number, h: number, color: number, surface?: Surface, holes: THREE.Vector2[][] = []) {
+    const shape = new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, p.y)));
+    for (const hl of holes) shape.holes.push(new THREE.Path(hl.map((p) => new THREE.Vector2(p.x, p.y))));
+    // shape (x, z) → extruded along +z, turned so the extrusion points down
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false }).rotateX(Math.PI / 2).translate(0, y0 + h, 0);
+    const pos = geo.getAttribute('position');
+    const verts = new Float32Array(pos.array as ArrayLike<number>);
+    const idx = new Uint32Array(pos.count).map((_, k) => k);
+    this.staticM.add(geo, color);
+    if (surface === undefined) return;
+    const c = this.world.createCollider(RAPIER.ColliderDesc.trimesh(verts, idx).setCollisionGroups(GROUP_STATIC).setFriction(0.7), this.staticBody(0, 0, 0));
+    tagCollider(c, { material: 'concrete', surface });
+  }
+
+  /** The ground's collider with holes cut for the water (and a bed below, where a taxi that falls in lands). */
+  private groundWithHoles(G: number, holes: THREE.Vector2[][]) {
+    const shape = new THREE.Shape([new THREE.Vector2(-G / 2, -G / 2), new THREE.Vector2(G / 2, -G / 2), new THREE.Vector2(G / 2, G / 2), new THREE.Vector2(-G / 2, G / 2)]);
+    for (const h of holes) shape.holes.push(new THREE.Path(h.map((p) => new THREE.Vector2(p.x, p.y))));
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false, curveSegments: 1 }).rotateX(Math.PI / 2);
+    const pos = geo.getAttribute('position');
+    const c = this.world.createCollider(
+      RAPIER.ColliderDesc.trimesh(new Float32Array(pos.array as ArrayLike<number>), new Uint32Array(pos.count).map((_, k) => k)).setCollisionGroups(GROUP_STATIC).setFriction(0.7),
+      this.staticBody(0, 0, 0),
+    );
+    tagCollider(c, { material: 'concrete', surface: this.district.road });
+    geo.dispose();
+    this.boxCollider(G, 1, G, 0, WATER.bed - 0.5, 0, 'concrete', 'cobble');
+  }
+
+  /** Is (x, z) over open water (a canal, the basin or a bridge gap)? */
+  inWater(x: number, z: number) {
+    return [...this.waterHoles, ...this.basculeGaps].some((h) => pointInPoly(h, x, z));
+  }
+
+  /** Where a taxi fished out of the water is put back: the nearest lane of an open road, facing along it. */
+  rescue(x: number, z: number) {
+    const net = this.net;
+    const p = new THREE.Vector2();
+    const d = new THREE.Vector2();
+    let best = { x: 0, z: 0, yaw: 0, dist: Infinity };
+    for (const e of net.edges) {
+      if (e.closed || net.nodes[e.a].kind === 'end' || net.nodes[e.b].kind === 'end') continue;
+      const s0 = net.nodes[e.a].r + 3;
+      const s1 = e.len - net.nodes[e.b].r - 3;
+      for (let s = s0; s <= s1; s += 3) {
+        net.at(e, s, p, d);
+        const dist = Math.hypot(p.x - x, p.y - z);
+        if (dist >= best.dist) continue;
+        // the lane heading away from the water's side is as good as the other: keep to the right of travel
+        const sign = (x - p.x) * -d.y + (z - p.y) * d.x > 0 ? 1 : -1; // water on the right of d: drive the other way
+        const hx = d.x * -sign;
+        const hz = d.y * -sign;
+        const off = (trafficConfig.laneOffset * e.width) / cfg.roadWidth;
+        best = { x: p.x - hz * off, z: p.y + hx * off, yaw: Math.atan2(-hx, -hz), dist };
+      }
+    }
+    return best;
+  }
+
+  /** Quay walk, walls, water and a parapet round a canal or basin (open where a pier ends: ramps fly over it). */
+  private waterBlock(b: NetBlock, hole: THREE.Vector2[]) {
+    const sh = cfg.sidewalkHeight;
+    this.slab(b.poly, 0, sh, 0x8f8a82, 'cobble', [hole]);
+    this.dress.innerWater(hole, WATER.level);
+    const ends = this.net.nodes.filter((n) => n.kind === 'end');
+    const n = hole.length;
+    for (let k = 0; k < n; k++) {
+      const a = hole[k];
+      const q = hole[(k + 1) % n];
+      const len = a.distanceTo(q);
+      if (len < 0.05) continue;
+      const mx = (a.x + q.x) / 2;
+      const mz = (a.y + q.y) / 2;
+      const rot = Math.atan2(q.x - a.x, q.y - a.y);
+      // the wall face, just outside the water (normal points away from the hole's inside)
+      const nx = (q.y - a.y) / len;
+      const nz = -(q.x - a.x) / len;
+      const out = pointInPoly(hole, mx + nx * 0.5, mz + nz * 0.5) ? -1 : 1;
+      this.staticM.box(0.4, sh - WATER.bed, len + 0.4, mx + nx * out * 0.2, (sh + WATER.bed) / 2, mz + nz * out * 0.2, 0x5f5a55, rot);
+      // parapet, left open at the tip of a pier
+      if (ends.some((e) => Math.hypot(e.x - mx, e.z - mz) < 10)) {
+        for (const p of [a, q]) {
+          this.staticM.add(new THREE.CylinderGeometry(0.3, 0.38, 0.7, 8), 0xffc21a, new THREE.Matrix4().makeTranslation(p.x + nx * out * 0.5, sh + 0.35, p.y + nz * out * 0.5));
+        }
+        continue;
+      }
+      const px = mx + nx * out * 0.25;
+      const pz = mz + nz * out * 0.25;
+      this.staticM.box(0.45, 0.75, len, px, sh + 0.375, pz, 0x9a948c, rot);
+      this.staticM.box(0.55, 0.08, len, px, sh + 0.78, pz, 0xb8b2a8, rot);
+      this.boxCollider(0.45, 0.8, len, px, sh + 0.4, pz, 'concrete', undefined, rot);
+    }
+  }
+
+  /** The gap in the middle of a raised bascule bridge (a hole down to the water). */
+  private basculeGap(e: NetEdge) {
+    const p = new THREE.Vector2();
+    const d = new THREE.Vector2();
+    this.net.at(e, e.len / 2, p, d);
+    const g = WATER.gap / 2;
+    const w = e.width / 2 + 0.8;
+    const nx = -d.y;
+    const nz = d.x;
+    return [
+      new THREE.Vector2(p.x - d.x * g - nx * w, p.y - d.y * g - nz * w),
+      new THREE.Vector2(p.x + d.x * g - nx * w, p.y + d.y * g - nz * w),
+      new THREE.Vector2(p.x + d.x * g + nx * w, p.y + d.y * g + nz * w),
+      new THREE.Vector2(p.x - d.x * g + nx * w, p.y - d.y * g + nz * w),
+    ];
+  }
+
+  /** A raised bascule bridge: two steel leaves tilted up towards a gap over the water; jump it or swim. */
+  private buildBascule(e: NetEdge) {
+    const net = this.net;
+    const p = new THREE.Vector2();
+    const d = new THREE.Vector2();
+    const mid = e.len / 2;
+    const g = WATER.gap / 2;
+    const steel = 0x8a3b32;
+    const gap = this.basculeGaps[net.edges.filter((x) => x.closed).indexOf(e)];
+    this.dress.innerWater(gap, WATER.level);
+    for (let k = 0; k < 4; k++) {
+      const a = gap[k];
+      const q = gap[(k + 1) % 4];
+      const len = a.distanceTo(q);
+      const nx = (q.y - a.y) / len;
+      const nz = -(q.x - a.x) / len;
+      const out = pointInPoly(gap, (a.x + q.x) / 2 + nx * 0.5, (a.y + q.y) / 2 + nz * 0.5) ? -1 : 1;
+      this.staticM.box(0.4, -WATER.bed, len + 0.4, (a.x + q.x) / 2 + nx * out * 0.2, WATER.bed / 2, (a.y + q.y) / 2 + nz * out * 0.2, 0x4a4643, Math.atan2(q.x - a.x, q.y - a.y));
+    }
+    for (const side of [-1, 1]) {
+      // leaf: from the end of the crossing to the gap, rising towards the gap
+      const s0 = side < 0 ? net.nodes[e.a].r : mid + g;
+      const s1 = side < 0 ? mid - g : e.len - net.nodes[e.b].r;
+      net.at(e, (s0 + s1) / 2, p, d);
+      const up = d.clone().multiplyScalar(-side); // the direction the leaf rises in
+      this.ramp(p.x, p.y, 0, e.width, s1 - s0, WATER.leaf, Math.atan2(-up.x, -up.y), steel);
+      // counterweight towers on both sides at the hinge, with red warning lights
+      net.at(e, side < 0 ? s0 : s1, p, d);
+      for (const lr of [-1, 1]) {
+        const x = p.x - d.y * lr * (e.width / 2 + 1.6);
+        const z = p.y + d.x * lr * (e.width / 2 + 1.6);
+        const rot = Math.atan2(d.x, d.y);
+        this.staticM.box(2.2, 7, 2.2, x, 3.5, z, 0x6b6f75, rot);
+        this.staticM.box(2.6, 0.5, 2.6, x, 7.25, z, steel, rot);
+        this.staticM.box(0.5, 0.5, 0.5, x, 7.8, z, 0xff3a2a, rot);
+        this.boxCollider(2.2, 7, 2.2, x, 3.5, z, 'concrete', undefined, rot);
+      }
+      // hazard stripes across the road before the leaf
+      net.at(e, side < 0 ? s0 - 1.2 : s1 + 1.2, p, d);
+      for (let l = -e.width / 2 + 0.5; l < e.width / 2; l += 1.4) {
+        this.staticM.box(0.7, 0.03, 1.2, p.x - d.y * l, 0.02, p.y + d.x * l, (Math.round(l / 1.4) & 1) ? 0x222222 : 0xffc21a, Math.atan2(d.x, d.y));
+      }
+    }
+  }
+
+  /** A kicker ramp at the tip of a pier, aimed out over the water. */
+  private pierRamp(n: NetNode) {
+    const e = this.net.edges[n.edges[0]];
+    const q = e.a === n.id ? e.pts[1] : e.pts[e.pts.length - 2];
+    const d = new THREE.Vector2(n.x - q.x, n.z - q.y).normalize();
+    const tip = e.width / 2; // the road ends this far past the node
+    const L = 10;
+    const c = new THREE.Vector2(n.x, n.z).addScaledVector(d, tip - L / 2);
+    this.ramp(c.x, c.y, 0, e.width - 2, L, WATER.kicker, Math.atan2(-d.x, -d.y), 0x8a8f96);
+  }
+
+  /** Container yard of any shape: stacks in rows along its longest side, lanes between, ramps onto some stacks. */
+  private polyYard(foot: THREE.Vector2[], centre: THREE.Vector2, keepClear = 0) {
+    const y = cfg.sidewalkHeight;
+    let o = foot[0];
+    let ang = 0;
+    let best = 0;
+    foot.forEach((p, k) => {
+      const q = foot[(k + 1) % foot.length];
+      if (p.distanceTo(q) > best) {
+        best = p.distanceTo(q);
+        o = p;
+        ang = Math.atan2(q.y - p.y, q.x - p.x);
+      }
+    });
+    const u = new THREE.Vector2(Math.cos(ang), Math.sin(ang));
+    let v = new THREE.Vector2(-u.y, u.x);
+    // v points into the yard
+    const c = new THREE.Vector2();
+    foot.forEach((p) => c.add(p));
+    c.divideScalar(foot.length);
+    if (v.dot(c.clone().sub(o)) < 0) v = v.negate();
+    const world = (a: number, b: number) => o.clone().addScaledVector(u, a).addScaledVector(v, b);
+    const us = foot.map((p) => p.clone().sub(o).dot(u));
+    const vs = foot.map((p) => p.clone().sub(o).dot(v));
+    const [u0, u1, v1] = [Math.min(...us), Math.max(...us), Math.max(...vs)];
+    const rot = Math.atan2(-u.y, u.x);
+    const L = 12.6;
+    const W = 2.6;
+    const inside = (a: number, b: number, hu: number, hv: number) =>
+      [[-hu, -hv], [hu, -hv], [hu, hv], [-hu, hv]].every(([da, db]) => {
+        const w = world(a + da, b + db);
+        return pointInPoly(foot, w.x, w.y);
+      });
+    let rampsLeft = 2;
+    // a double row of stacks (2 boxes wide), then a lane 7.5 m wide
+    for (let b = 2.5; b + 2 * W < v1 - 1; b += 2 * W + 7.5) {
+      for (let a = u0 + 2; a + L < u1 - 2; a += L + 1.2) {
+        if (this.rand() < 0.12) continue; // a gap to cut through
+        for (const row of [0, 1]) {
+          const cu = a + L / 2;
+          const cv = b + W / 2 + row * W;
+          if (!inside(cu, cv, L / 2 + 0.5, W / 2 + 0.3)) continue;
+          const at = world(cu, cv);
+          if (Math.abs(at.x - centre.x) < keepClear + L / 2 && Math.abs(at.y - centre.y) < keepClear + L / 2) continue;
+          const n = 1 + Math.floor(this.rand() * 3);
+          const w = world(cu, cv);
+          for (let l = 0; l < n; l++) this.container(w.x, y + l * 2.62, w.y, rot);
+          // a ramp onto a single box from the lane side
+          if (n === 1 && row === 1 && rampsLeft > 0 && inside(cu, cv + W / 2 + 3.5, 2.5, 3.5) && this.rand() < 0.5) {
+            rampsLeft--;
+            const r = world(cu, cv + W / 2 + 3.5);
+            this.ramp(r.x, r.y, y, 5, 7, 2.6, Math.atan2(v.x, v.y), 0x8a8f96);
+          }
+        }
+      }
+    }
+  }
+
+  /** Does a square of half size h round (x, z) fit inside the polygon? */
+  private fits(poly: THREE.Vector2[], x: number, z: number, h: number) {
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([a, b]) => pointInPoly(poly, x + a * h, z + b * h));
+  }
+
+  /** A block of any shape (from a non-grid road network). */
+  private polyBlock(b: NetBlock) {
+    const sh = cfg.sidewalkHeight;
+    const sw = cfg.sidewalkWidth;
+    const c = new THREE.Vector2();
+    b.poly.forEach((p) => c.add(p));
+    c.divideScalar(b.poly.length);
+    const kind = b.kind;
+    const isPark = kind === 'park';
+    const slabColor = isPark ? 0xb9b2aa : kind === 'plaza' || kind === 'landmark' ? 0xcbbba5 : kind === 'yard' ? 0x9a948c : 0xb9b2aa;
+    this.slab(b.poly, 0, sh, slabColor, isPark ? 'grass' : 'cobble');
+    const inner = insetPolygon(b.poly, sw);
+    if (isPark || kind === 'plaza' || kind === 'landmark') this.parkSpots.push(new THREE.Vector3(c.x, 0, c.y));
+    if (kind === 'site' || kind === 'yard') this.constructionSpots.push(new THREE.Vector3(c.x, 0, c.y));
+    const big = this.fits(inner, c.x, c.y, cfg.blockSize / 2 - sw - 0.5);
+    if (isPark) {
+      this.slab(inner, sh, 0.02, palette.grass);
+      if (big) this.buildPark(c.x, c.y);
+      this.scatterTrees(inner, big ? 8 : 0, Math.floor(Math.abs(areaOf(inner)) / 90));
+    } else if (kind === 'landmark' && big) {
+      this.lot = { cx: c.x, cz: c.y, ts: false };
+      this.buildLandmark(c.x, c.y);
+      // the harbour's gantry crane stands in a container yard
+      if (this.district.landmark === 'gantry') this.polyYard(inner, c, 24);
+    } else if (kind === 'yard') {
+      this.polyYard(inner, c);
+    } else if (kind !== 'lot') {
+      if (big) this.buildPlaza(c.x, c.y);
+      else this.scatterTrees(inner, 0, Math.floor(Math.abs(areaOf(inner)) / 260));
+    } else if (Math.abs(areaOf(inner)) < 450) this.scatterTrees(inner, 0, 2); // a sliver between roads: a green corner
+    else this.polyLot(inner, c);
+    this.polyEdges(b, c, isPark || kind === 'yard');
+  }
+
+  /** Trees at random points inside a polygon (none within `clear` m of its centre). */
+  private scatterTrees(poly: THREE.Vector2[], clear: number, count: number) {
+    const y = cfg.sidewalkHeight;
+    const xs = poly.map((p) => p.x);
+    const zs = poly.map((p) => p.y);
+    const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+    const cx = (x0 + x1) / 2;
+    const cz = (z0 + z1) / 2;
+    for (let k = 0, tries = 0; k < count && tries < count * 20; tries++) {
+      const x = x0 + this.rand() * (x1 - x0);
+      const z = z0 + this.rand() * (z1 - z0);
+      if (!this.fits(poly, x, z, 1.8) || Math.hypot(x - cx, z - cz) < clear) continue;
+      k++;
+      const s = 0.8 + this.rand() * 0.5;
+      const at = (h: number) => new THREE.Matrix4().makeTranslation(x, y + h, z);
+      this.staticM.add(new THREE.CylinderGeometry(0.2 * s, 0.28 * s, 1.6 * s, 5), 0x7a5a3e, at(0.8 * s));
+      this.staticM.add(new THREE.ConeGeometry(1.6 * s, 3.2 * s, 6), 0x4f9a48, at(2.9 * s));
+      this.staticM.add(new THREE.ConeGeometry(1.2 * s, 2.4 * s, 6), 0x5fae52, at(4.1 * s));
+      const col = this.world.createCollider(RAPIER.ColliderDesc.cylinder(0.9 * s, 0.3 * s).setCollisionGroups(GROUP_STATIC), this.staticBody(x, y + 0.9 * s, z));
+      tagCollider(col, { material: 'wood' });
+    }
+  }
+
+  /**
+   * Buildings on a lot of any shape: a grid of plots lined up with its longest side (flush with that
+   * street), plots only where they fit, each row split into buildings of one to three plots.
+   */
+  private polyLot(foot: THREE.Vector2[], c: THREE.Vector2) {
+    const D = this.district;
+    let o = foot[0];
+    let ang = 0;
+    let best = 0;
+    foot.forEach((p, k) => {
+      const q = foot[(k + 1) % foot.length];
+      const l = p.distanceTo(q);
+      if (l > best) {
+        best = l;
+        o = p;
+        ang = Math.atan2(q.y - p.y, q.x - p.x);
+      }
+    });
+    const cs = Math.cos(ang);
+    const sn = Math.sin(ang);
+    let local = foot.map((p) => new THREE.Vector2((p.x - o.x) * cs + (p.y - o.y) * sn, -(p.x - o.x) * sn + (p.y - o.y) * cs));
+    const flip = local.reduce((a, p) => a + p.y, 0) < 0 ? -1 : 1;
+    local = local.map((p) => new THREE.Vector2(p.x, p.y * flip));
+    const toWorld = (u: number, v: number) => new THREE.Vector2(o.x + u * cs - v * flip * sn, o.y + u * sn + v * flip * cs);
+    const us = local.map((p) => p.x);
+    const vs = local.map((p) => p.y);
+    const [u0, u1, v0, v1] = [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)];
+    const nu = Math.max(1, Math.round((u1 - u0) / 10));
+    const nv = Math.max(1, Math.round((v1 - v0) / 12));
+    const cu = (u1 - u0) / nu;
+    const cv = (v1 - v0) / nv;
+    const ok = (iu: number, iv: number) => {
+      const a = u0 + iu * cu;
+      const b = v0 + iv * cv;
+      return [[a + 0.05, b + 0.05], [a + cu - 0.05, b + 0.05], [a + cu - 0.05, b + cv - 0.05], [a + 0.05, b + cv - 0.05]].every(([x, y]) => pointInPoly(local, x, y));
+    };
+    const centre = Math.max(0, 1 - c.length() / (this.half * 0.95));
+    const ts = D.timesSquare && Math.abs(c.x - this.timesSquare.x) < P && Math.abs(c.y - this.timesSquare.z) < P;
+    const H = () => Math.max(ts ? D.centreMinHeight : 0, D.minHeight + Math.pow(this.rand(), 1.4) * (D.maxHeight - D.minHeight) + centre * centre * D.centreBoost * (0.4 + this.rand() * 0.6));
+    const gap = 0.2;
+    for (let iv = 0; iv < nv; iv++) {
+      let iu = 0;
+      while (iu < nu) {
+        if (!ok(iu, iv)) {
+          iu++;
+          continue;
+        }
+        let run = 1;
+        const want = 1 + Math.floor(this.rand() * 3);
+        while (run < want && iu + run < nu && ok(iu + run, iv)) run++;
+        const ua = u0 + iu * cu + gap;
+        const ub = u0 + (iu + run) * cu - gap;
+        const va = v0 + iv * cv + gap;
+        const vb = v0 + (iv + 1) * cv - gap;
+        const m = toWorld((ua + ub) / 2, (va + vb) / 2);
+        this.orientedBuilding(m.x, m.y, ub - ua, vb - va, -ang, H(), this.pickBuildingColor(), foot, ts);
+        iu += run;
+      }
+    }
+  }
+
+  /**
+   * A building turned by rotY, dressed like a grid building; `foot` is the lot outline, a wall whose
+   * outside lies beyond it faces a street and gets the facade dressing.
+   */
+  private orientedBuilding(cx: number, cz: number, w: number, d: number, rotY: number, h: number, color: number, foot: THREE.Vector2[], ts: boolean) {
+    const y0 = cfg.sidewalkHeight;
+    const glass = color === palette.glass || this.district.glassColors.includes(color);
+    const body = glass && this.district.glassColors.length ? this.glassM : this.buildingM;
+    const c = Math.cos(rotY);
+    const sn = Math.sin(rotY);
+    const world = (x: number, z: number) => [cx + x * c + z * sn, cz - x * sn + z * c] as const;
+    body.box(w, h, d, cx, y0 + h / 2, cz, color, rotY);
+    const roof = new THREE.Color(color).multiplyScalar(0.8);
+    this.staticM.box(w + 0.3, 0.5, d + 0.3, cx, y0 + h + 0.1, cz, roof, rotY);
+    if (h > 22 && this.rand() < 0.6) {
+      const k = 0.55 + this.rand() * 0.2;
+      const th = 4 + this.rand() * 10;
+      body.box(w * k, th, d * k, cx, y0 + h + th / 2, cz, color, rotY);
+      this.staticM.box(w * k + 0.3, 0.4, d * k + 0.3, cx, y0 + h + th + 0.1, cz, roof, rotY);
+      const m = Math.min(w, d) * k;
+      this.dress.roof(cx, cz, m, m, y0 + h + th + 0.3, h + th, color);
+    } else {
+      const m = Math.min(w, d) * 0.8;
+      this.dress.roof(cx, cz, m, m, y0 + h + 0.35, h, color);
+    }
+    if (h < 26 && w > 7 && d > 7 && this.rand() < this.district.waterTanks) this.waterTank(cx, y0 + h + 0.35, cz);
+    this.boxCollider(w, h, d, cx, y0 + h / 2, cz, 'concrete', undefined, rotY);
+    const frame = { x: cx, z: cz, yaw: rotY };
+    const centre = ts ? { x: this.timesSquare.x, z: this.timesSquare.z } : null;
+    const faces: [[number, number], number, number][] = [
+      [[1, 0], w / 2, d / 2],
+      [[-1, 0], w / 2, d / 2],
+      [[0, 1], d / 2, w / 2],
+      [[0, -1], d / 2, w / 2],
+    ];
+    for (const [n, off, half] of faces) {
+      const [ox, oz] = world(n[0] * (off + 0.6), n[1] * (off + 0.6));
+      if (pointInPoly(foot, ox, oz)) continue; // against the neighbour, not a street
+      this.decor.facade({ n, c: off * (n[0] + n[1]), t0: -half, t1: half, y0, h, glass, color, frame }, centre);
+    }
+  }
+
+  /** Along every curb of a polygon block: passenger stops, street trees, lamps, a hydrant. */
+  private polyEdges(b: NetBlock, c: THREE.Vector2, noTrees: boolean) {
+    const y = cfg.sidewalkHeight;
+    const poly = b.poly;
+    const net = this.net;
+    const p = new THREE.Vector2();
+    const dist = (e: (typeof net.edges)[number], x: number, z: number) => {
+      let m = Infinity;
+      for (let k = 0; k < e.pts.length - 1; k++) {
+        const a = e.pts[k];
+        const q = e.pts[k + 1];
+        const ex = q.x - a.x;
+        const ez = q.y - a.y;
+        const t = Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.y) * ez) / (ex * ex + ez * ez || 1)));
+        m = Math.min(m, Math.hypot(x - a.x - ex * t, z - a.y - ez * t));
+      }
+      return m;
+    };
+    const nearest = (x: number, z: number, not = '') => {
+      let best = '';
+      let bd = Infinity;
+      for (const e of net.edges) {
+        if (!e.name || e.name === not) continue;
+        const d = dist(e, x, z);
+        if (d < bd) {
+          bd = d;
+          best = e.name;
+        }
+      }
+      return best;
+    };
+    let hydrant = this.rand() < 0.5;
+    poly.forEach((a, k) => {
+      const q = poly[(k + 1) % poly.length];
+      const L = a.distanceTo(q);
+      if (L < 8) return;
+      const t = new THREE.Vector2().subVectors(q, a).divideScalar(L);
+      // outward: away from the block centre
+      const out = new THREE.Vector2(-t.y, t.x);
+      if (out.dot(p.subVectors(a, c)) < 0) out.negate();
+      const along = (s: number, inward: number) => new THREE.Vector2(a.x + t.x * s - out.x * inward, a.y + t.y * s - out.y * inward);
+      // passenger stops
+      const n = Math.max(1, Math.floor(L / 18));
+      for (let i = 0; i < n; i++) {
+        const sp = along((L * (i + 0.5)) / n, 1.4);
+        const street = nearest(sp.x + out.x * 6, sp.y + out.y * 6);
+        const cross = nearest(sp.x, sp.y, street);
+        this.spawnPoints.push({ pos: new THREE.Vector3(sp.x, y, sp.y), out: new THREE.Vector3(out.x, 0, out.y), block: [1000 + b.id, 0], address: cross ? `${street} & ${cross}` : street });
+      }
+      // street trees every 9 m, not at the corners
+      const pt = this.district.streetTrees;
+      if (!noTrees && pt > 0) {
+        for (let s = 4.5; s < L - 4.5; s += 9) {
+          if (this.rand() >= pt) continue;
+          const tp = along(s, 0.9);
+          this.streetTree(tp.x, tp.y);
+        }
+      }
+      const lp = along(Math.min(5, L / 2), 0.55);
+      this.dress.lamp(lp.x, lp.y, Math.sign(out.x) || 1);
+      if (hydrant && L > 20) {
+        const hp = along(L * (0.3 + this.rand() * 0.4), 0.7);
+        this.props.hydrant(hp.x, hp.y, y);
+        hydrant = false;
+      }
+    });
+  }
+
+  /** A street tree on the sidewalk at (x, z). */
+  private streetTree(x: number, z: number) {
+    const y = cfg.sidewalkHeight;
+    const s = 0.85 + this.rand() * 0.35;
+    const leaves = this.district.treeColors;
+    const leaf = leaves[Math.floor(this.rand() * leaves.length)];
+    this.staticM.add(new THREE.CylinderGeometry(0.16 * s, 0.22 * s, 2.6 * s, 5), 0x6e5038, new THREE.Matrix4().makeTranslation(x, y + 1.3 * s, z));
+    this.staticM.add(new THREE.IcosahedronGeometry(1.7 * s, 0), leaf, new THREE.Matrix4().makeTranslation(x, y + 3.6 * s, z));
+    const col = this.world.createCollider(RAPIER.ColliderDesc.cylinder(1.3 * s, 0.25).setCollisionGroups(GROUP_STATIC), this.staticBody(x, y + 1.3 * s, z));
+    tagCollider(col, { material: 'wood' });
+  }
+
+  /** A square block of the classic grid (cell i, j). */
+  private gridBlock(i: number, j: number) {
+    const sw = cfg.sidewalkWidth;
+    const sh = cfg.sidewalkHeight;
+    const B = cfg.blockSize;
+    const cx = this.blockCenter(i);
+    const cz = this.blockCenter(j);
+    const D = this.district;
+    const isPark = has(D.parkBlocks, i, j);
+    const isPlaza = has(D.plazaBlocks, i, j);
+    const isSite = has(D.constructionBlocks, i, j);
+    const isYard = has(D.yardBlocks, i, j);
+    const surface: Surface = isPark ? 'grass' : 'cobble';
+    const slabColor = isPark ? palette.grass : isPlaza ? 0xcbbba5 : isYard ? 0x9a948c : 0xb9b2aa;
+    if (isPark || isPlaza) this.parkSpots.push(new THREE.Vector3(cx, 0, cz));
+    if (isSite || isYard) this.constructionSpots.push(new THREE.Vector3(cx, 0, cz));
+    // sidewalk slab = curb (rounded corners at some crossings)
+    const corners = this.roads.blockCorners(i, j);
+    if (corners.some((r) => r > 0)) this.roundedSlab(cx, cz, corners, slabColor, surface);
+    else this.staticM.box(B, sh, B, cx, sh / 2, cz, slabColor);
+    if (isPark) {
+      // paved rim around the park
+      for (const [w, d, ox, oz] of [[B, sw, 0, -(B - sw) / 2], [B, sw, 0, (B - sw) / 2], [sw, B, -(B - sw) / 2, 0], [sw, B, (B - sw) / 2, 0]]) {
+        this.staticM.box(w, 0.02, d, cx + ox, sh + 0.01, cz + oz, 0xb9b2aa);
+      }
+    }
+    if (!corners.some((r) => r > 0)) this.boxCollider(B, sh, B, cx, sh / 2, cz, 'concrete', surface);
+
+    if (isPark) this.buildPark(cx, cz);
+    else if (isPlaza) this.buildPlaza(cx, cz);
+    else if (isSite) this.buildSite(cx, cz);
+    else if (isYard) this.buildYard(cx, cz);
+    else if (i === D.landmarkBlock[0] && j === D.landmarkBlock[1]) this.buildLandmark(cx, cz);
+    else this.buildLot(cx, cz);
+
+    this.addSpawnPoints(i, j, cx, cz);
+    this.addStreetFurniture(cx, cz, isPark);
+    if (!isPark && !isYard) this.addStreetTrees(cx, cz);
   }
 
   /**
@@ -381,7 +914,7 @@ export class City {
    * Roundabout at a crossing: a low island with a curb (you can bump over it), a painted apron,
    * give-way teeth and a round sign at every entry, and a centrepiece in the district's style.
    */
-  private buildRoundabout(x: number, z: number) {
+  private buildRoundabout(x: number, z: number, entries: [number, number][], clear: number) {
     const S = this.staticM;
     const t = this.district.theme;
     const flatRing = (r0: number, r1: number, y: number, color: number) =>
@@ -436,20 +969,167 @@ export class City {
     }
 
     // entries: give-way teeth across the incoming lane, a round blue sign on the right-hand corner
-    const dirs: [number, number][] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
-    for (const [dx, dz] of dirs) {
+    for (const [dx, dz] of entries) {
       // a car arriving from −d: its lane lies to its right, at (−dz, dx) seen in its direction of travel
       const [rx, rz] = [-dz, dx];
-      const back = 9.3;
+      const back = clear + 2.3;
       for (let l = 0.9; l < cfg.roadWidth / 2; l += 1.2) {
         const px = x - dx * back + rx * l;
         const pz = z - dz * back + rz * l;
         S.add(new THREE.CylinderGeometry(0.45, 0.45, 0.02, 3), palette.line, new THREE.Matrix4().compose(new THREE.Vector3(px, 0.013, pz), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(dx, dz) + Math.PI / 2), new THREE.Vector3(1, 1, 1)));
       }
-      const sx = x - dx * 10 + rx * 8.6;
-      const sz = z - dz * 10 + rz * 8.6;
+      const sx = x - dx * (clear + 3) + rx * 8.6;
+      const sz = z - dz * (clear + 3) + rz * 8.6;
       const sy = cfg.sidewalkHeight;
       this.props.mast('roundsign', sx, sy, sz, Math.atan2(dx, dz));
+    }
+  }
+
+  /** Convex solid from world points: one mesh part and one static collider. */
+  private hull(pts: THREE.Vector3[], color: number, surface?: Surface, material: ImpactMaterial = 'concrete') {
+    const c = new THREE.Vector3();
+    pts.forEach((p) => c.add(p));
+    c.divideScalar(pts.length);
+    const local = pts.map((p) => p.clone().sub(c));
+    this.staticM.add(new ConvexGeometry(local), color, new THREE.Matrix4().makeTranslation(c.x, c.y, c.z));
+    const flat = new Float32Array(local.flatMap((p) => [p.x, p.y, p.z]));
+    const col = this.world.createCollider(RAPIER.ColliderDesc.convexHull(flat)!.setCollisionGroups(GROUP_STATIC).setFriction(0.7), this.staticBody(c.x, c.y, c.z));
+    tagCollider(col, { material, surface });
+  }
+
+  /** Points (x, z) along a road section at lateral offset lat(t), t = 0..1 between the crossings' edges. */
+  private sectionPoint(sg: RoadSeg, t: number, lat: number) {
+    const a = this.roadCoord(sg.seg) + cfg.roadWidth / 2 + t * cfg.blockSize;
+    const c = this.roadCoord(sg.k) + lat;
+    return sg.road === 'x' ? new THREE.Vector3(a, 0, c) : new THREE.Vector3(c, 0, a);
+  }
+
+  /**
+   * Median: a long island with a curb, grass and trees in the middle of a road section;
+   * the lanes swing out round it (see Traffic).
+   */
+  private buildMedian(sg: RoadSeg) {
+    const sh = cfg.sidewalkHeight;
+    const steps = 18;
+    const w = (t: number) => bendConfig.medianSwing * bump(t) - bendConfig.medianGap;
+    let t0 = 0;
+    while (w(t0) < 0.35) t0 += 0.005;
+    const top = this.district.theme === 'harbor' ? 0x9a948c : palette.grass;
+    for (let k = 0; k < steps; k++) {
+      const a = t0 + ((1 - 2 * t0) * k) / steps;
+      const b = t0 + ((1 - 2 * t0) * (k + 1)) / steps;
+      const ps = [this.sectionPoint(sg, a, -w(a)), this.sectionPoint(sg, a, w(a)), this.sectionPoint(sg, b, -w(b)), this.sectionPoint(sg, b, w(b))];
+      this.hull([...ps, ...ps.map((p) => p.clone().setY(sh + 0.05))], 0xd9d4c7, 'grass');
+      const g = [this.sectionPoint(sg, a, -w(a) + 0.3), this.sectionPoint(sg, a, w(a) - 0.3), this.sectionPoint(sg, b, -w(b) + 0.3), this.sectionPoint(sg, b, w(b) - 0.3)];
+      this.staticM.add(new ConvexGeometry([...g.map((p) => p.clone().setY(sh + 0.05)), ...g.map((p) => p.clone().setY(sh + 0.08))]), top);
+    }
+    // trees (or bollards with lamps on the harbour) along the middle
+    const y = sh + 0.05;
+    for (const t of [0.3, 0.5, 0.7]) {
+      const p = this.sectionPoint(sg, t, 0);
+      if (this.district.theme === 'harbor') {
+        this.staticM.add(new THREE.CylinderGeometry(0.1, 0.13, 6, 6), 0x5c646b, new THREE.Matrix4().makeTranslation(p.x, y + 3, p.z));
+        this.glowM.box(0.6, 0.12, 0.6, p.x, y + 6, p.z, 0xffa53d);
+        const c = this.world.createCollider(RAPIER.ColliderDesc.cylinder(3, 0.15).setCollisionGroups(GROUP_STATIC), this.staticBody(p.x, y + 3, p.z));
+        tagCollider(c, { material: 'metal' });
+      } else {
+        this.staticM.add(new THREE.CylinderGeometry(0.18, 0.24, 2.6, 5), 0x6e5038, new THREE.Matrix4().makeTranslation(p.x, y + 1.3, p.z));
+        const leaves = this.district.treeColors;
+        this.staticM.add(new THREE.IcosahedronGeometry(1.8, 0), leaves[Math.round(t * 10) % leaves.length], new THREE.Matrix4().makeTranslation(p.x, y + 3.6, p.z));
+        const c = this.world.createCollider(RAPIER.ColliderDesc.cylinder(1.3, 0.26).setCollisionGroups(GROUP_STATIC), this.staticBody(p.x, y + 1.3, p.z));
+        tagCollider(c, { material: 'wood' });
+      }
+    }
+    // keep-right arrows at both ends: a small white chevron on the nose of the island
+    for (const t of [t0 - 0.03, 1 - t0 + 0.03]) {
+      const p = this.sectionPoint(sg, t, 0);
+      this.staticM.box(0.9, 0.02, 0.9, p.x, 0.013, p.z, palette.line, Math.PI / 4);
+    }
+  }
+
+  /**
+   * Overpass: the road along the axis climbs from both neighbouring crossings onto a deck over the
+   * crossing, with parapets; the cross road runs underneath between the two abutments. Styled per district.
+   */
+  private buildOverpass(o: Overpass) {
+    const t = this.district.theme;
+    const W = cfg.roadWidth / 2;
+    const ax = o.axis === 'x';
+    // world point from (along, lateral, y) relative to the crossing
+    const w = (a: number, l: number, y: number) => (ax ? new THREE.Vector3(o.x + a, y, o.z + l) : new THREE.Vector3(o.x + l, y, o.z + a));
+    const concrete = t === 'brownstone' ? 0x9a8f84 : t === 'harbor' ? 0x8a8580 : t === 'finance' ? 0xd8dadf : 0xb7b0a6;
+    const rail = t === 'harbor' ? 0xc8453a : t === 'finance' ? 0x9fb4c8 : t === 'brownstone' ? 0x7c7166 : 0x3f6f7a;
+    const road = this.district.roadColor;
+    const surface = this.district.road;
+    const H = OP.height;
+    const PH = OP.parapet;
+    const step = 2.5;
+    for (const sg of [-1, 1]) {
+      for (let d0 = OP.deckHalf; d0 < OP.rampEnd - 0.01; d0 += step) {
+        const d1 = Math.min(OP.rampEnd, d0 + step);
+        const h0 = overpassProfile(d0);
+        const h1 = overpassProfile(d1);
+        const a0 = sg * d0;
+        const a1 = sg * d1;
+        // ramp body (solid down to the ground), asphalt skin, parapets on both edges
+        this.hull([w(a0, -W, 0), w(a0, W, 0), w(a1, -W, 0), w(a1, W, 0), w(a0, -W, h0 - 0.03), w(a0, W, h0 - 0.03), w(a1, -W, h1 - 0.03), w(a1, W, h1 - 0.03)], concrete);
+        const skin = [w(a0, -W + 0.4, h0 - 0.03), w(a0, W - 0.4, h0 - 0.03), w(a1, -W + 0.4, h1 - 0.03), w(a1, W - 0.4, h1 - 0.03)];
+        this.hull([...skin, ...skin.map((p) => p.clone().setY(p.y + 0.05))], road, surface);
+        for (const e of [-1, 1]) {
+          const l0 = e * (W - 0.4);
+          const l1 = e * W;
+          this.hull([w(a0, l0, h0 - 0.05), w(a0, l1, h0 - 0.05), w(a1, l0, h1 - 0.05), w(a1, l1, h1 - 0.05), w(a0, l0, h0 + PH), w(a0, l1, h0 + PH), w(a1, l0, h1 + PH), w(a1, l1, h1 + PH)], h0 + h1 > 1.2 ? rail : concrete);
+        }
+        // dashed centre line on the climb
+        if (Math.round(d0 / step) % 2 === 0) {
+          const m = w((a0 + a1) / 2, 0, (h0 + h1) / 2 + 0.03);
+          const k = Math.atan((h1 - h0) / (a1 - a0));
+          this.piece(ax ? step * 0.6 : 0.2, 0.02, ax ? 0.2 : step * 0.6, m.x, m.y, m.z, palette.line, 0, ax ? 0 : -k, ax ? k : 0);
+        }
+      }
+    }
+    // deck over the crossing: slab, asphalt, parapets, girder band on the faces over the cross road
+    const D = OP.deckHalf;
+    const T = OP.deckThickness;
+    const box = (a0: number, a1: number, l0: number, l1: number, y0: number, y1: number, color: number, surf?: Surface) =>
+      this.hull([w(a0, l0, y0), w(a1, l0, y0), w(a0, l1, y0), w(a1, l1, y0), w(a0, l0, y1), w(a1, l0, y1), w(a0, l1, y1), w(a1, l1, y1)], color, surf);
+    box(-D, D, -W, W, H - T, H - 0.03, concrete);
+    box(-D, D, -W + 0.4, W - 0.4, H - 0.03, H + 0.02, road, surface);
+    for (const e of [-1, 1]) {
+      box(-D, D, e * (W - 0.4), e * W, H - 0.05, H + PH, rail);
+      // girder band along the outside, visible from the road below
+      const g = w(0, e * (W + 0.15), H - T + 0.35);
+      this.staticM.box(ax ? 2 * D : 0.3, 0.7, ax ? 0.3 : 2 * D, g.x, g.y, g.z, rail);
+      if (t === 'harbor') {
+        // red steel truss above the parapet
+        for (let a = -D; a <= D + 0.01; a += 2) {
+          const p = w(a, e * (W - 0.2), H + PH + 0.9);
+          this.staticM.box(0.18, 1.8, 0.18, p.x, p.y, p.z, rail);
+        }
+        const top = w(0, e * (W - 0.2), H + PH + 1.8);
+        this.staticM.box(ax ? 2 * D : 0.22, 0.22, ax ? 0.22 : 2 * D, top.x, top.y, top.z, rail);
+      } else if (t === 'brownstone') {
+        // lamp posts on the parapet ends
+        for (const a of [-D + 0.5, D - 0.5]) {
+          const p = w(a, e * (W - 0.2), H + PH);
+          this.staticM.box(0.14, 2.6, 0.14, p.x, p.y + 1.3, p.z, 0x1f1d24);
+          this.glowM.box(0.34, 0.5, 0.34, p.x, p.y + 2.8, p.z, 0xffd98a);
+        }
+      } else if (t === 'finance') {
+        // glass band on top of the parapet
+        const p = w(0, e * (W - 0.2), H + PH + 0.35);
+        this.glowM.box(ax ? 2 * D : 0.08, 0.6, ax ? 0.08 : 2 * D, p.x, p.y, p.z, 0xbfe0f2);
+      }
+      // clearance stripes on the face (yellow / black)
+      for (let k = -3; k <= 3; k++) {
+        const p = w(k * 1.6, e * (W + 0.32), H - T + 0.35);
+        this.staticM.box(ax ? 0.8 : 0.05, 0.5, ax ? 0.05 : 0.8, p.x, p.y, p.z, k % 2 === 0 ? 0xf2c230 : 0x2b2733);
+      }
+    }
+    // lights under the deck for the road below
+    for (const a of [-D + 2, D - 2]) {
+      const p = w(a, 0, H - T - 0.05);
+      this.glowM.box(ax ? 0.3 : 6, 0.08, ax ? 6 : 0.3, p.x, p.y, p.z, 0xfff1c9);
     }
   }
 
@@ -757,6 +1437,63 @@ export class City {
   }
 
   /** Elevated train along an avenue: steel deck on columns at the curbs, a parked train on top. */
+  /** The elevated railway above any road line: deck, girders and rails in pieces, pillars clear of the crossings. */
+  private buildElevatedAlong(line: THREE.Vector2[]) {
+    const H = 8.5;
+    const steel = 0x4f5a5c;
+    const dark = 0x384143;
+    // resample into ~6 m pieces
+    const pts: THREE.Vector2[] = [line[0].clone()];
+    for (let k = 1; k < line.length; k++) {
+      const a = line[k - 1];
+      const b = line[k];
+      const n = Math.max(1, Math.round(a.distanceTo(b) / 6));
+      for (let q = 1; q <= n; q++) pts.push(a.clone().lerp(b, q / n));
+    }
+    const nearCrossing = (x: number, z: number) => this.net.nodes.some((n) => n.edges.length > 2 && Math.hypot(n.x - x, n.z - z) < n.r + 5);
+    let s = 0;
+    let nextPillar = 6;
+    for (let k = 1; k < pts.length; k++) {
+      const a = pts[k - 1];
+      const b = pts[k];
+      const L = a.distanceTo(b);
+      const dx = (b.x - a.x) / L;
+      const dz = (b.y - a.y) / L;
+      const yaw = Math.atan2(dx, dz);
+      const mx = (a.x + b.x) / 2;
+      const mz = (a.y + b.y) / 2;
+      // right of the line
+      const rx = -dz;
+      const rz = dx;
+      this.staticM.box(8.6, 0.7, L + 0.25, mx, H, mz, steel, yaw);
+      for (const e of [-1, 1]) {
+        this.staticM.box(0.5, 1.8, L + 0.25, mx + rx * e * 4.3, H - 0.3, mz + rz * e * 4.3, dark, yaw);
+        for (const r of [1.2, 2.6]) this.staticM.box(0.15, 0.2, L + 0.25, mx + rx * e * r, H + 0.45, mz + rz * e * r, 0x9aa3ad, yaw);
+      }
+      while (nextPillar <= s + L) {
+        const t = (nextPillar - s) / L;
+        const px = a.x + (b.x - a.x) * t;
+        const pz = a.y + (b.y - a.y) * t;
+        nextPillar += 12;
+        if (nearCrossing(px, pz)) continue;
+        for (const e of [-1, 1]) {
+          const x = px + rx * e * 6.3;
+          const z = pz + rz * e * 6.3;
+          this.staticM.box(0.7, H - 0.4, 0.7, x, (H - 0.4) / 2, z, steel, yaw);
+          this.boxCollider(0.7, H - 0.4, 0.7, x, (H - 0.4) / 2, z, 'metal', undefined, yaw);
+        }
+        this.staticM.box(13.3, 0.6, 0.7, px, H - 0.6, pz, dark, yaw);
+      }
+      // a parked train of four cars on the first straight stretch
+      if (k > 3 && k < 15 && k % 3 === 0) {
+        this.staticM.box(3, 3.2, 14.2, mx - rx * 1.9, H + 2.2, mz - rz * 1.9, 0xc5cbd2, yaw);
+        this.staticM.box(3.05, 0.9, 13.6, mx - rx * 1.9, H + 2.6, mz - rz * 1.9, 0x2d3346, yaw);
+        this.staticM.box(3.06, 0.3, 14.2, mx - rx * 1.9, H + 1.5, mz - rz * 1.9, 0x7c3a8c, yaw);
+      }
+      s += L;
+    }
+  }
+
   private buildElevated(c: number) {
     const H = 8.5;
     const len = this.half * 2 + 30;
@@ -803,9 +1540,10 @@ export class City {
         const x = cx + ox * edge + (oz !== 0 ? along : 0);
         const z = cz + oz * edge + (ox !== 0 ? along : 0);
         const s = 0.85 + this.rand() * 0.35;
-        this.staticM.add(new THREE.CylinderGeometry(0.16 * s, 0.22 * s, 2.6 * s, 5), 0x6e5038, new THREE.Matrix4().makeTranslation(x, y + 1.3 * s, z));
         const leaves = this.district.treeColors;
-        this.staticM.add(new THREE.IcosahedronGeometry(1.7 * s, 0), leaves[Math.floor(this.rand() * leaves.length)], new THREE.Matrix4().makeTranslation(x, y + 3.6 * s, z));
+        const leaf = leaves[Math.floor(this.rand() * leaves.length)];
+        this.staticM.add(new THREE.CylinderGeometry(0.16 * s, 0.22 * s, 2.6 * s, 5), 0x6e5038, new THREE.Matrix4().makeTranslation(x, y + 1.3 * s, z));
+        this.staticM.add(new THREE.IcosahedronGeometry(1.7 * s, 0), leaf, new THREE.Matrix4().makeTranslation(x, y + 3.6 * s, z));
         const col = this.world.createCollider(RAPIER.ColliderDesc.cylinder(1.3 * s, 0.25).setCollisionGroups(GROUP_STATIC), this.staticBody(x, y + 1.3 * s, z));
         tagCollider(col, { material: 'wood' });
       }
@@ -1033,8 +1771,14 @@ export class City {
   private addStreetFurniture(cx: number, cz: number, isPark: boolean) {
     const edge = cfg.blockSize / 2 - 0.7;
     const y = cfg.sidewalkHeight;
-    if (this.rand() < 0.5) this.props.hydrant(cx + edge, cz + (this.rand() - 0.5) * 20, y);
-    if (!isPark && this.rand() < 0.4) this.props.trashCan(cx - (this.rand() - 0.5) * 20, cz - edge, y);
+    if (this.rand() < 0.5) {
+      const hz = cz + (this.rand() - 0.5) * 20;
+      this.props.hydrant(cx + edge, hz, y);
+    }
+    if (!isPark && this.rand() < 0.4) {
+      const tx = cx - (this.rand() - 0.5) * 20;
+      this.props.trashCan(tx, cz - edge, y);
+    }
     this.dress.lamps(cx, cz);
   }
 }

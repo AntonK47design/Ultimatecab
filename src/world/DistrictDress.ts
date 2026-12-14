@@ -50,7 +50,8 @@ export class DistrictDress {
 
   // ---------------------------------------------------------------- ground
   /** The ground plane with the district's road texture; on the harbour it stops at the quay. */
-  ground(G: number): THREE.Mesh {
+  /** The ground plane (road surface); `holes` (x, z outlines) are cut out of it (canals, basins). */
+  ground(G: number, holes: THREE.Vector2[][] = []): THREE.Mesh {
     const d = this.a.district;
     const tile = this.theme === 'brownstone' ? 3 : this.theme === 'harbor' ? 8 : 0;
     const tex = tile ? groundTexture(this.theme, d.roadColor) : null;
@@ -63,40 +64,66 @@ export class DistrictDress {
       depth = south + G / 2;
       oz = (south - G / 2) / 2;
     }
-    if (tex) tex.repeat.set(G / tile, depth / tile);
-    const geo = new THREE.PlaneGeometry(G, depth);
+    if (!holes.length) {
+      if (tex) tex.repeat.set(G / tile, depth / tile);
+      const geo = new THREE.PlaneGeometry(G, depth);
+      geo.rotateX(-Math.PI / 2);
+      const m = new THREE.Mesh(geo, mat);
+      m.position.z = oz;
+      return m;
+    }
+    // a shape with holes: drawn in (x, −z), turned flat; its uvs are in metres
+    if (tex) tex.repeat.set(1 / tile, 1 / tile);
+    const [z0, z1] = [oz - depth / 2, oz + depth / 2];
+    const shape = new THREE.Shape([new THREE.Vector2(-G / 2, -z0), new THREE.Vector2(-G / 2, -z1), new THREE.Vector2(G / 2, -z1), new THREE.Vector2(G / 2, -z0)]);
+    for (const h of holes) shape.holes.push(new THREE.Path(h.map((p) => new THREE.Vector2(p.x, -p.y))));
+    const geo = new THREE.ShapeGeometry(shape);
     geo.rotateX(-Math.PI / 2);
-    const m = new THREE.Mesh(geo, mat);
-    m.position.z = oz;
-    return m;
+    return new THREE.Mesh(geo, mat);
+  }
+
+  /** Water filling an outline (x, z) at height y: canals and basins inside the city. */
+  innerWater(poly: THREE.Vector2[], y: number) {
+    const tex = waterTexture();
+    tex.repeat.set(1 / 24, 1 / 24);
+    const geo = new THREE.ShapeGeometry(new THREE.Shape(poly.map((p) => new THREE.Vector2(p.x, -p.y))));
+    geo.rotateX(-Math.PI / 2);
+    const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex }));
+    m.position.y = y;
+    this.a.scene.add(m);
+    this.updaters.push((dt) => {
+      tex.offset.x += dt * 0.012;
+      tex.offset.y += dt * 0.02;
+    });
   }
 
   // ---------------------------------------------------------------- lamps
   /** Street lamps at the four corners of a block, styled per district. */
   lamps(cx: number, cz: number) {
-    const t = this.theme;
-    if (t === 'midtown') return;
+    if (this.theme === 'midtown') return;
     const e = cfg.blockSize / 2 - 0.55;
-    const y = cfg.sidewalkHeight;
-    for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-      const x = cx + sx * e;
-      const z = cz + sz * (e - 5);
-      if (t === 'brownstone') this.a.lamp('iron', x, y, z);
-      else if (t === 'harbor') this.a.lamp('sodium', x, y, z, sx > 0 ? 0 : Math.PI);
-      else this.a.lamp('steel', x, y, z);
-    }
+    for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) this.lamp(cx + sx * e, cz + sz * (e - 5), sx);
   }
 
-  // ---------------------------------------------------------------- centre crossing
-  /** Signature dressing around the centre crossing (0, 0). */
-  centre() {
+  /** One street lamp at (x, z) on the sidewalk; sx: the side (±x) its arm reaches out to. */
+  lamp(x: number, z: number, sx: number) {
+    const t = this.theme;
+    if (t === 'midtown') return;
+    const y = cfg.sidewalkHeight;
+    if (t === 'brownstone') this.a.lamp('iron', x, y, z);
+    else if (t === 'harbor') this.a.lamp('sodium', x, y, z, sx > 0 ? 0 : Math.PI);
+    else this.a.lamp('steel', x, y, z);
+  }
+
+  /** @param reach how far down the four roads the light strings go (m) */
+  centre(reach = 44) {
     const t = this.theme;
     if (t === 'brownstone' || t === 'harbor') {
       const bulbs = t === 'brownstone' ? [0xffe6a8, 0xffd27a, 0xfff3d1] : [0xff4f9a, 0x3fe0d0, 0xffd23f, 0x8cff6a, 0xb68cff];
       const flags = t === 'brownstone' ? [0xc8453a, 0xf2b01e, 0x2f6fa3, 0xf3efe6, 0x4f9a48] : [0xff3d7f, 0x1fd1c1, 0xffc21a, 0xffffff];
       const R = cfg.roadWidth / 2 + 0.6;
       // lines across the four roads leaving the crossing, every 10 m
-      for (const d of [14, 24, 34, 44]) {
+      for (const d of [14, 24, 34, 44].filter((d) => d <= reach)) {
         for (const s of [-1, 1]) {
           const bunting = d % 20 === 14;
           this.lightString(-R, s * d, R, s * d, 6.2, 0.9, bulbs, bunting ? flags : null, true);

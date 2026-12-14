@@ -19,6 +19,11 @@ export interface Face {
   glass: boolean;
   /** wall colour (for trim in a lighter shade of it) */
   color?: number;
+  /**
+   * For a turned building: n, c, t0, t1 are in the building's own frame, which sits at (x, z) turned by
+   * yaw about +y (like Merger.box's rotY). Without it they are world coordinates.
+   */
+  frame?: { x: number; z: number; yaw: number };
 }
 
 export type ColliderFn = (w: number, h: number, d: number, x: number, y: number, z: number, rotY: number) => void;
@@ -124,13 +129,19 @@ export class CityDecor {
   }
 
   // ---------------------------------------------------------------- helpers
+  /** World yaw of the facade frame (local X along the wall, local Z out of it). */
   private rotY(f: Face) {
-    return Math.atan2(f.n[0], f.n[1]);
+    return Math.atan2(f.n[0], f.n[1]) + (f.frame?.yaw ?? 0);
   }
 
   /** World position of facade coordinates: t along the wall, y up, d out of the wall. */
   private pos(f: Face, t: number, y: number, d: number) {
-    return f.n[0] !== 0 ? new THREE.Vector3(f.c + f.n[0] * d, y, t) : new THREE.Vector3(t, y, f.c + f.n[1] * d);
+    const p = f.n[0] !== 0 ? new THREE.Vector3(f.c + f.n[0] * d, y, t) : new THREE.Vector3(t, y, f.c + f.n[1] * d);
+    const fr = f.frame;
+    if (!fr) return p;
+    const c = Math.cos(fr.yaw);
+    const s = Math.sin(fr.yaw);
+    return p.set(fr.x + p.x * c + p.z * s, y, fr.z - p.x * s + p.z * c);
   }
 
   /** Matrix with local X along the wall, local Z out of the wall; optional tilt about Z, extra yaw. */
@@ -143,7 +154,7 @@ export class CityDecor {
   /** Local X of the facade frame points along +t or −t depending on the wall side. */
   private tSign(f: Face) {
     // rotY maps local X to (cos, 0, −sin): along x for z-walls, along z for x-walls
-    const r = this.rotY(f);
+    const r = Math.atan2(f.n[0], f.n[1]);
     return f.n[0] !== 0 ? -Math.sin(r) : Math.cos(r);
   }
 
@@ -157,6 +168,14 @@ export class CityDecor {
     if (len < 5) return;
     const th = this.theme;
     let screens = false;
+    if (centre && f.frame) {
+      // the crossing in the building's own frame
+      const c = Math.cos(f.frame.yaw);
+      const sn = Math.sin(f.frame.yaw);
+      const dx = centre.x - f.frame.x;
+      const dz = centre.z - f.frame.z;
+      centre = { x: dx * c - dz * sn, z: dx * sn + dz * c };
+    }
     if (centre) screens = th === 'midtown' ? this.billboards(f, centre) : this.centreScreens(f, centre);
     let usedGround = screens && (th === 'midtown' || th === 'brownstone');
     const rows = th === 'brownstone' && !f.glass && f.h <= 24;
@@ -274,7 +293,7 @@ export class CityDecor {
       const ang = Math.atan2(H - H / 3, run - 0.2);
       for (const e of [-1, 1]) this.boxYaw(f, Math.hypot(run - 0.2, H - H / 3), 0.06, 0.06, td + e * 0.95, f.y0 + (H + H / 3) / 2 + 0.85, run / 2 + 0.1, 0x1f1d24, ang, Math.PI / 2);
       const p = this.pos(f, td, f.y0 + H / 2, run / 2);
-      this.collider(f.n[0] !== 0 ? run : 1.8, H, f.n[0] !== 0 ? 1.8 : run, p.x, p.y, p.z, 0);
+      this.collider(f.n[0] !== 0 ? run : 1.8, H, f.n[0] !== 0 ? 1.8 : run, p.x, p.y, p.z, f.frame?.yaw ?? 0);
       this.box(f, 1.6, 2.9, 0.06, td, f.y0 + H + 1.45, 0.03, 0xe9dcc6);
       this.box(f, 1.1, 2.4, 0.1, td, f.y0 + H + 1.2, 0.07, DOOR_COLORS[Math.floor(this.rand() * DOOR_COLORS.length)]);
       if (this.glow) this.glow.addBox(0.22, 0.32, 0.22, 0xffd98a, this.mat(f, td + s * 1, f.y0 + H + 2.2, 0.25));
@@ -323,7 +342,7 @@ export class CityDecor {
         this.box(f, 0.1, 8, 0.1, ft, f.y0 + 4, 2.7, 0xc9cfd6);
         this.box(f, 0.06, 1.1, 1.7, ft, f.y0 + 7.2, 1.85, flags[Math.floor(this.rand() * flags.length)]);
         const p = this.pos(f, ft, f.y0 + 4, 2.7);
-        this.collider(0.25, 8, 0.25, p.x, p.y, p.z, 0);
+        this.collider(0.25, 8, 0.25, p.x, p.y, p.z, f.frame?.yaw ?? 0);
       }
       return true;
     }

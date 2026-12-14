@@ -222,7 +222,10 @@ export class Game {
     this.sightColumn = new LightColumn(this.scene, 0xffd84a, 4.5, 55);
 
     this.applyGarage();
-    if (!testTrack) this.buildDistrict(this.career.district);
+    if (!testTrack) {
+      this.buildDistrict(this.career.district);
+      this.taxi.reset(this.spawn, this.spawnYaw);
+    }
 
     this.cam = new FollowCamera(window.innerWidth / window.innerHeight, this.world);
     this.applyQuality();
@@ -338,6 +341,10 @@ export class Game {
     this.world.bodies.forEach((b) => this.keepBodies.add(b.handle));
 
     const city = (this.city = new City(this.world, this.scene, d, (x) => this.career.unlocked(x)));
+    // start on the open road lane nearest the usual spot (hand-drawn networks have no road there)
+    const s = city.rescue(cityConfig.spawnRoad.x, cityConfig.spawnRoad.z);
+    this.spawn = { x: s.x, y: 1.4, z: s.z };
+    this.spawnYaw = s.yaw;
     this.minimap?.setCity(city);
     const spots = {
       pigeons: city.parkSpots,
@@ -359,9 +366,9 @@ export class Game {
     this.passengers.district = d;
     this.applyPerks();
     this.passengers.reset(this.taxi.position);
-    const traffic = (this.traffic = new Traffic(this.world, this.scene, Math.round((trafficConfig.count[settings.quality] ?? 12) * d.trafficFactor), this.taxi.position, city.roads));
+    const traffic = (this.traffic = new Traffic(this.world, this.scene, Math.round((trafficConfig.count[settings.quality] ?? 12) * d.trafficFactor), this.taxi.position, city.net, city.roads));
     traffic.onHonk = (at) => this.sfx.honk(at);
-    this.peds = new Pedestrians(this.scene, Math.round((pedestrianConfig.count[settings.quality] ?? 40) * d.pedFactor), this.taxi.position);
+    this.peds = new Pedestrians(this.scene, Math.round((pedestrianConfig.count[settings.quality] ?? 40) * d.pedFactor), this.taxi.position, city.net, city.roads);
     this.peds.onScream = (_at, pitch) => this.voices.say('scream', pitch);
     this.peds.onScold = (_at, pitch) => this.voices.say('scold', pitch);
     this.stunts = new Stunts([...city.cars.cars, ...traffic.cars]);
@@ -371,6 +378,17 @@ export class Game {
   }
 
   /** Tunnel gates at the city edge: drive in to carry on in the next district. */
+  /** Fallen into a canal or the basin: fished out onto the nearest road. */
+  private checkWater() {
+    const p = this.taxi.position;
+    if (p.y > -1.6 || !this.city) return;
+    const r = this.city.rescue(p.x, p.z);
+    this.sfx.splash();
+    this.taxi.reset({ x: r.x, y: this.spawn.y, z: r.z }, r.yaw);
+    this.cam.snap();
+    this.hud.toast(t('splash'), 'bad', 1.8);
+  }
+
   private checkPortals() {
     const c = this.city;
     if (!c) return;
@@ -871,6 +889,7 @@ export class Game {
       this.playSinceAd += frameDt;
     }
     if (this.state === 'playing') this.checkPortals();
+    if (this.state === 'playing') this.checkWater();
     this.passengers?.update(frameDt, this.taxi, this.cam.camera.position, this.state === 'playing');
     this.updateTargets();
 
