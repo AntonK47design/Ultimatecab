@@ -65,6 +65,21 @@ type State = 'menu' | 'playing' | 'paused' | 'ended' | 'transit';
 /** `?keepfx`: never lower the effects on a slow frame rate (screenshots on software rendering). */
 const keepFx = new URLSearchParams(location.search).has('keepfx');
 
+/**
+ * `world.step` without Rapier's bookkeeping pass: after every step the JS wrapper walks every rigid
+ * body and every collider of the world (thousands of static city colliders) to wrap new ones and
+ * drop removed ones, one wasm call each – most of the physics time on a phone. Bodies and colliders
+ * made with createRigidBody / createCollider are wrapped right there and removeRigidBody unwraps
+ * them, so the pass has nothing to do for this game.
+ */
+function stepWorld(world: RAPIER.World, events: RAPIER.EventQueue) {
+  const w = world as unknown as Record<string, any>;
+  const p = w.physicsPipeline;
+  if (p?.step && w.softBodies !== undefined) {
+    p.step(w.gravity, w.integrationParameters, w.islands, w.broadPhase, w.narrowPhase, w.bodies, w.colliders, w.softBodies, w.impulseJoints, w.multibodyJoints, w.ccdSolver, events, undefined);
+  } else world.step(events);
+}
+
 
 /** Milestone 2: the core loop – city, passengers with wishes, tips, combo, timer, menus. */
 export class Game {
@@ -281,6 +296,17 @@ export class Game {
     if (this.platform.name !== 'youtube') new MuteButton();
 
     window.addEventListener('resize', () => this.onResize());
+    // hidden on every platform: five quick taps on the round timer show the frame stats
+    let taps: number[] = [];
+    window.addEventListener('pointerdown', (e) => {
+      const r = document.querySelector('.hud-time')?.getBoundingClientRect();
+      if (!r || e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+      taps = [...taps.filter((t) => e.timeStamp - t < 2000), e.timeStamp];
+      if (taps.length >= 5) {
+        taps = [];
+        this.overlay.toggleStats();
+      }
+    });
     if (debugEnabled) {
       void createDebugPanel({
         onMassChange: () => this.taxi.applyMassProperties(),
@@ -802,6 +828,7 @@ export class Game {
   // ------------------------------------------------------------------- frame
   private frame() {
     const now = performance.now();
+    this.overlay.frameStart(now);
     const frameDt = Math.min(0.1, (now - this.lastTime) / 1000);
     this.lastTime = now;
     if (this.platformPaused || this.state === 'paused') {
@@ -864,7 +891,7 @@ export class Game {
     this.renderer.render(this.scene, this.cam.camera);
     this.updateResolution(frameDt);
     this.speedo.update(this.taxi.forwardSpeed, this.taxi.gearbox.rpm, this.taxi.gearbox.label);
-    this.overlay.updateStats(this.fpsSmoothed, this.taxi, this.renderer.info.render);
+    this.overlay.updateStats(this.fpsSmoothed, this.taxi, this.renderer.info.render, `${settings.quality} · px ${this.pixelRatio.toFixed(2)} · shadow ${this.renderer.shadowMap.enabled ? this.lighting.sun.shadow.mapSize.x : 'off'}`);
   }
 
   /** Music follows the round: calm in menus, full band while driving, tense at the end, lead at a high combo. */
@@ -1005,7 +1032,7 @@ export class Game {
       this.cam.shake(3);
       vibrate(25);
     }
-    this.world.step(this.events);
+    stepWorld(this.world, this.events);
     this.simTime += dt;
     this.taxi.snapshot();
 

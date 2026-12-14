@@ -21,7 +21,7 @@ export const cityConfig = {
   landmarkBlock: [6, 3] as [number, number],
   spawnRoad: { x: 0, z: 20, yaw: 0 },
   /** size of a render chunk (m): the city is split so off-screen parts are skipped */
-  chunkSize: 150,
+  chunkSize: 100,
 };
 
 /** pitch between road centre lines */
