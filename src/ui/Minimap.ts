@@ -34,6 +34,7 @@ export class Minimap {
   private base: HTMLCanvasElement | null = null;
   private baseHalf = 0;
   private dir = new THREE.Vector3();
+  private pulse = 1;
 
   constructor(parent: HTMLElement) {
     this.canvas = document.createElement('canvas');
@@ -139,7 +140,11 @@ export class Minimap {
   update(taxiPos: THREE.Vector3, camera: THREE.Camera, target: Marker | null, sight: THREE.Vector3 | null = null, waiting: THREE.Vector3[] = []) {
     const css = this.canvas.clientWidth;
     if (!css || !this.base) return;
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    // while the tutorial shows it big in the middle: draw it sharp at that size, dots pulsing
+    const intro = this.canvas.classList.contains('intro');
+    const zoom = intro ? Number(this.canvas.style.getPropertyValue('--intro-s')) || 1 : 1;
+    this.pulse = intro ? 1 + 0.3 * Math.max(0, Math.sin(performance.now() / 160)) : 1;
+    const dpr = Math.min(2, window.devicePixelRatio || 1) * Math.min(zoom, 2);
     const W = Math.round(css * dpr);
     // check both: a fresh canvas is 300 × 150, so a 300 px wide map would keep the 150 px height
     if (this.canvas.width !== W || this.canvas.height !== W) this.canvas.width = this.canvas.height = W;
@@ -194,7 +199,7 @@ export class Minimap {
     const x = dx * c - dz * sn;
     const y = dx * sn + dz * c;
     const R = W / 2;
-    const r = W * 0.04;
+    const r = W * 0.04 * this.pulse;
     if (Math.hypot(x, y) > R - r) return;
     const g = this.ctx;
     g.fillStyle = color;
@@ -240,7 +245,7 @@ export class Minimap {
       g.closePath();
     } else {
       g.beginPath();
-      g.arc(R + x, R + y, W * 0.05, 0, Math.PI * 2);
+      g.arc(R + x, R + y, W * 0.05 * this.pulse, 0, Math.PI * 2);
     }
     g.stroke();
     g.fill();

@@ -546,6 +546,18 @@ body:not(.playing) .speedo { display: none; }
   border: calc(var(--u) * 0.035) solid var(--ink); box-shadow: 0 calc(var(--u) * 0.05) 0 rgba(0, 0, 0, 0.25);
   background: #2b2733;
 }
+/* tutorial: "more passengers are on the map" – once, the map flies to the middle and back */
+.hud-minimap { transition: transform 0.5s cubic-bezier(0.3, 0.9, 0.3, 1); }
+.hud-minimap.intro {
+  transform: translate(var(--intro-x), var(--intro-y)) scale(var(--intro-s));
+  z-index: 20; box-shadow: 0 0 0 calc(var(--u) * 0.02) #1fd1c1, 0 calc(var(--u) * 0.1) calc(var(--u) * 0.3) rgba(0, 0, 0, 0.45);
+}
+.map-intro-cap {
+  position: fixed; left: 50%; translate: -50% 0; z-index: 20; width: max-content; max-width: 86vw; text-align: center;
+  font-weight: 900; font-size: calc(var(--u) * 0.26); color: #fff; -webkit-text-stroke: calc(var(--u) * 0.02) var(--ink); paint-order: stroke fill;
+  opacity: 0; transition: opacity 0.3s; pointer-events: none;
+}
+.map-intro-cap.in { opacity: 1; }
 /* tutorial: "more passengers are on the map" */
 .hud-minimap.hint { animation: map-hint 0.9s ease-in-out infinite; }
 @keyframes map-hint {

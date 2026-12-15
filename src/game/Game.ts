@@ -982,7 +982,7 @@ export class Game {
     if (this.passengers) this.tutorial.update(dt, this.passengers.target(this.taxi.position), this.taxi.position);
     // timer
     const before = this.time;
-    this.time -= dt;
+    if (!this.tutorial.holdTimer) this.time -= dt;
     const low = this.time <= rules.lowTimeWarning;
     if (low && Math.ceil(this.time) !== Math.ceil(before) && this.time > 0) this.sfx.tick(this.time <= 5);
     this.hud.setTime(this.time, low);
