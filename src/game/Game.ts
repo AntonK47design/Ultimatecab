@@ -661,6 +661,7 @@ export class Game {
   }
 
   private endRound() {
+    this.tutorial.stop();
     this.platform.setBanner(true);
     this.roundsPlayed++;
     this.platform.message('level_completed');
@@ -697,6 +698,7 @@ export class Game {
 
   /** Leaving a round from the pause menu still counts: money is banked and the result recorded. */
   private leaveRound() {
+    this.tutorial.stop();
     if (this.state !== 'paused') return;
     this.roundsPlayed++;
     this.platform.message('level_completed');
