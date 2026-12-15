@@ -98,6 +98,7 @@ export class PassengerManager {
     this.leaving = [];
     this.boarding = null;
     this.ride = null;
+    this.easy = null;
     const first = easyStart && fwd ? this.spawnAhead(taxiPos, fwd) : false;
     for (let i = first ? 1 : 0; i < rules.waitingPassengers; i++) this.spawnWaiting(taxiPos);
   }
@@ -141,8 +142,17 @@ export class PassengerManager {
     const p = new Passenger('none', this.city.blocksBetween(s.pos, dest.pos));
     p.place(s.pos, s.out);
     this.scene.add(p.root);
-    this.waiting.push({ p, spawn: s, dest });
+    this.easy = { p, spawn: s, dest };
+    this.waiting.push(this.easy);
     return true;
+  }
+
+  private easy: Waiting | null = null;
+
+  /** Where the easy first passenger waits (see reset), while they still wait. */
+  easyPassengerPos() {
+    const e = this.easy;
+    return e && this.waiting.includes(e) ? e.spawn.pos : null;
   }
 
   private pickWish(): Wish {

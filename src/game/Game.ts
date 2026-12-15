@@ -38,7 +38,7 @@ import { Taxi } from '../vehicle/Taxi';
 import { TaxiDamage } from '../vehicle/TaxiDamage';
 import { City } from '../world/City';
 import { colliderInfo } from '../world/physics';
-import { LightColumn } from '../world/Targets';
+import { LightColumn, StopZone } from '../world/Targets';
 import { Minimap } from '../ui/Minimap';
 import { TestTrack } from '../world/TestTrack';
 import { Traffic } from '../world/Traffic';
@@ -114,6 +114,8 @@ export class Game {
   private playSinceAd = 0;
   private playForAd = adsConfig.firstAfterPlay;
   private column: LightColumn;
+  /** ground disc around the easy first passenger: stop inside it */
+  private stopZone: StopZone;
   /** gold column over the sight a tourist wants to see */
   private sightColumn: LightColumn;
   private hornWas = false;
@@ -226,6 +228,7 @@ export class Game {
     this.damage = new TaxiDamage(this.taxi.mesh, this.scene);
     this.confetti = new Confetti(this.scene);
     this.column = new LightColumn(this.scene);
+    this.stopZone = new StopZone(this.scene, rules.pickupRadius);
     this.sightColumn = new LightColumn(this.scene, 0xffd84a, 4.5, 55);
 
     this.applyGarage();
@@ -915,6 +918,8 @@ export class Game {
     this.confetti.update(frameDt);
     this.damage.update(frameDt, this.taxi.velocity);
     this.column.update(frameDt);
+    this.stopZone.show(this.state === 'playing' && this.easyRound ? (this.passengers?.easyPassengerPos() ?? null) : null);
+    this.stopZone.update(frameDt);
     this.sightColumn.update(frameDt);
     this.hud.update(frameDt, this.cam.camera);
     this.updateAudio();
