@@ -85,7 +85,12 @@ export class PassengerManager {
     private hooks: PassengerHooks,
   ) {}
 
-  reset(taxiPos: THREE.Vector3) {
+  /**
+   * @param easyStart for new players (tutorial not done): the first passenger is a plain one
+   *   (no wish) waiting at the curb 40–75 m straight ahead of the taxi, with a short ride
+   * @param fwd the taxi's driving direction at the start (needed with easyStart)
+   */
+  reset(taxiPos: THREE.Vector3, easyStart = false, fwd?: THREE.Vector3) {
     for (const w of this.waiting) w.p.dispose();
     for (const p of this.leaving) p.dispose();
     this.boarding?.w.p.dispose();
@@ -93,7 +98,51 @@ export class PassengerManager {
     this.leaving = [];
     this.boarding = null;
     this.ride = null;
-    for (let i = 0; i < rules.waitingPassengers; i++) this.spawnWaiting(taxiPos);
+    const first = easyStart && fwd ? this.spawnAhead(taxiPos, fwd) : false;
+    for (let i = first ? 1 : 0; i < rules.waitingPassengers; i++) this.spawnWaiting(taxiPos);
+  }
+
+  /** The easy first passenger (see reset). Returns false if the street ahead has no stop. */
+  private spawnAhead(taxiPos: THREE.Vector3, fwd: THREE.Vector3) {
+    const pts = this.city.spawnPoints;
+    const f = new THREE.Vector2(fwd.x, fwd.z).normalize();
+    const score = (p: THREE.Vector3, lo: number, hi: number, side: number) => {
+      const dx = p.x - taxiPos.x;
+      const dz = p.z - taxiPos.z;
+      const along = dx * f.x + dz * f.y;
+      const lateral = Math.abs(dx * f.y - dz * f.x);
+      if (along < lo || along > hi || lateral > side) return Infinity;
+      return Math.abs(along - 60) + lateral * 2;
+    };
+    let spawn = null;
+    // first on this street (curb at road half width + sidewalk), then a bit further or beside it
+    for (const [lo, hi, side] of [[40, 75, 12], [35, 110, 16]]) {
+      let best = Infinity;
+      for (const p of pts) {
+        const sc = score(p.pos, lo, hi, side);
+        if (sc < best) {
+          best = sc;
+          spawn = p;
+        }
+      }
+      if (spawn) break;
+    }
+    if (!spawn) return false;
+    const s = spawn;
+    // a short ride: 2–3 blocks, ahead rather than back where the taxi came from
+    const near = pts.filter((d) => {
+      const b = this.city.blocksBetween(s.pos, d.pos);
+      return b >= 2 && b <= 3 && (d.block[0] !== s.block[0] || d.block[1] !== s.block[1]);
+    });
+    if (!near.length) return false;
+    const ahead = near.filter((d) => (d.pos.x - s.pos.x) * f.x + (d.pos.z - s.pos.z) * f.y > 0);
+    const list = ahead.length ? ahead : near;
+    const dest = list[Math.floor(Math.random() * list.length)];
+    const p = new Passenger('none', this.city.blocksBetween(s.pos, dest.pos));
+    p.place(s.pos, s.out);
+    this.scene.add(p.root);
+    this.waiting.push({ p, spawn: s, dest });
+    return true;
   }
 
   private pickWish(): Wish {

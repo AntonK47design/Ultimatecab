@@ -2,6 +2,7 @@ import { adsConfig } from '../config/ads';
 import { samples } from '../audio/Samples';
 import { Shop } from './Shop';
 import { track } from '../platform/analytics';
+import { Save } from './Save';
 import RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { Lighting } from '../world/Lighting';
@@ -140,6 +141,12 @@ export class Game {
   private readySent = false;
   private roundsPlayed = 0;
   private tutorial = new Tutorial();
+  /** this round started for a new player (tutorial not done): easy first passenger, traffic ramps up */
+  private easyRound = false;
+  /** seconds driven in this round (pauses excluded), and when the first passenger got in / out */
+  private roundClock = 0;
+  private firstBoard = -1;
+  private firstRideSent = false;
   private accumulator = 0;
   private lastTime = performance.now();
   private scrape = 0;
@@ -610,7 +617,13 @@ export class Game {
   private startRound() {
     this.platform.setBanner(false);
     this.resetTaxi();
-    this.passengers?.reset(this.taxi.position);
+    this.easyRound = !Save.get<{ tutorialDone?: boolean }>('progress')?.tutorialDone;
+    this.roundClock = 0;
+    this.firstBoard = -1;
+    this.firstRideSent = false;
+    const startFwd = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), this.spawnYaw);
+    this.passengers?.reset(this.taxi.position, this.easyRound, startFwd);
+    this.traffic?.setActive(this.easyRound ? 0 : Infinity, this.taxi.position, startFwd);
     this.stunts?.reset();
     this.time = (settings.roundMinutes === 1 ? rules.startTime : settings.roundMinutes * 60);
     this.money = 0;
@@ -864,6 +877,11 @@ export class Game {
     }
     if (steps === gameConfig.maxSubSteps) this.accumulator = 0;
     const alpha = this.accumulator / step;
+    if (this.state === 'playing') {
+      this.roundClock += frameDt;
+      // new players: the streets fill up over the round, the full amount only near its end
+      if (this.easyRound && this.traffic) this.traffic.setActive(this.traffic.cars.length * Math.min(1, this.roundClock / rules.easyTrafficRamp), this.taxi.position, this.taxi.forward);
+    }
 
     this.taxi.render(alpha);
     this.taxi.updateDoors(frameDt);
@@ -1213,6 +1231,7 @@ export class Game {
   }
 
   private onBoard(r: Ride) {
+    if (this.firstBoard < 0) this.firstBoard = this.roundClock;
     if (!this.taxi.hasDoors) this.sfx.pickup(); // with doors: the door sound plays when it shuts
     this.say('hail', r);
     setTimeout(() => this.say('destination', r), 650);
@@ -1247,6 +1266,10 @@ export class Game {
   }
 
   private onDeliver(d: Delivery, at: THREE.Vector3) {
+    if (!this.firstRideSent) {
+      this.firstRideSent = true;
+      track('first_ride', { easy: this.easyRound, board_s: Math.round(this.firstBoard), deliver_s: Math.round(this.roundClock), district: this.career.district.id });
+    }
     this.tutorial.delivered();
     this.money += d.total;
     this.time += d.extraTime;

@@ -47,6 +47,8 @@ export interface TrafficCar extends Car {
   blocked: number;
   ghost: number;
   inCross: boolean;
+  /** taken off the road (see setActive): hidden far below the city, its body disabled */
+  parked: boolean;
   honkTimer: number;
   /** road height under the car (overpass ramps) */
   h: number;
@@ -117,6 +119,7 @@ export class Traffic {
         blocked: 0,
         ghost: 0,
         inCross: false,
+        parked: false,
         honkTimer: 0,
         h: 0,
         pos: v2(),
@@ -340,6 +343,32 @@ export class Traffic {
     return along > 0.3 && lateral < 14;
   }
 
+  /**
+   * How many cars drive (the rest are parked out of the world). New players start a round on an
+   * empty road and the traffic fills in out of sight. Returns the number now driving.
+   */
+  setActive(n: number, taxiPos: THREE.Vector3, taxiFwd: THREE.Vector3) {
+    n = Math.max(0, Math.min(this.cars.length, Math.floor(n)));
+    for (const car of this.cars) {
+      const want = car.index < n;
+      if (want && car.parked) {
+        car.parked = false;
+        car.body.setEnabled(true);
+        this.respawn(car, taxiPos, cfg.respawnMinDist, cfg.respawnMaxDist, taxiFwd);
+      } else if (!want && !car.parked) {
+        car.parked = true;
+        car.knocked = false;
+        car.speed = 0;
+        car.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+        // far away: other cars, pedestrians and the near-miss check never see it
+        car.pos.set(1e5 + car.index * 50, 1e5);
+        car.body.setTranslation({ x: car.pos.x, y: -500, z: car.pos.y }, false);
+        car.body.setEnabled(false);
+      }
+    }
+    return n;
+  }
+
   /** Put a car on a random road piece away from the taxi and from other cars. */
   private respawn(car: TrafficCar, taxiPos: THREE.Vector3, minDist: number, maxDist = Infinity, fwd?: THREE.Vector3) {
     for (let attempt = 0; attempt < 80; attempt++) {
@@ -410,6 +439,7 @@ export class Traffic {
    */
   step(dt: number, taxiPos: THREE.Vector3, taxiFwd: THREE.Vector3, obstacles: Car[], walkers: Blocker[] = []) {
     for (const car of this.cars) {
+      if (car.parked) continue;
       // keep the traffic around the player: recycle cars that drove far away (out of sight)
       if (!car.knocked && Math.hypot(car.pos.x - taxiPos.x, car.pos.y - taxiPos.z) > cfg.recycleDist && !this.visible(car.pos.x, car.pos.y, taxiPos, taxiFwd)) {
         this.respawn(car, taxiPos, cfg.respawnMinDist, cfg.respawnMaxDist, taxiFwd);

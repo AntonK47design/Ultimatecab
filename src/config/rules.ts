@@ -2,6 +2,8 @@
 export const rules = {
   // --- round ---
   startTime: 60, // s for the classic 1-minute round
+  /** new players (tutorial not done): traffic grows from none to the normal amount over this time (s) */
+  easyTrafficRamp: 50,
   roundMinutes: [1, 2, 3, 5, 10], // round length choices on the start screen (minutes)
   deliveryTimeBase: 6, // s extra time per delivery ...
   deliveryTimePerBlock: 1.3, // ... plus this per block of ride distance
